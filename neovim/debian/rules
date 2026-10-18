@@ -1,0 +1,27 @@
+#!/usr/bin/make -f
+# Neovim from upstream. trixie's libraries where they are new enough; the rest bundled through
+# Neovim's own cmake.deps, offline, from the tarballs in debian/deps (see build-neovim.sh).
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+DEPS = $(CURDIR)/.deps
+
+%:
+	dh $@ --buildsystem=cmake+ninja
+
+override_dh_auto_configure:
+	# cmake.deps looks for each tarball in $(DEPS)/build/downloads/<dep>/ before downloading it
+	# (and checks its hash); it does not take a download directory from outside
+	mkdir -p $(DEPS)/build/downloads
+	cp -r debian/deps/. $(DEPS)/build/downloads/
+	cmake -S cmake.deps -B $(DEPS) -G Ninja -DUSE_BUNDLED=OFF \
+		-DUSE_BUNDLED_TS=ON -DUSE_BUNDLED_TS_PARSERS=ON -DUSE_BUNDLED_UTF8PROC=ON -DUSE_BUNDLED_LUV=ON
+	cmake --build $(DEPS)
+	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DDEPS_PREFIX=$(DEPS)/usr
+
+# upstream's test suite needs a network and a terminal; the factory runs nvim --version and
+# a headless :checkhealth instead (build-neovim.sh)
+override_dh_auto_test:
+
+override_dh_auto_clean:
+	dh_auto_clean
+	rm -rf $(DEPS) build

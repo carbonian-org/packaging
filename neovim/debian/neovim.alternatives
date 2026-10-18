@@ -1,0 +1,14 @@
+Name: editor
+Link: /usr/bin/editor
+Alternative: /usr/bin/nvim
+Priority: 30
+
+Name: vi
+Link: /usr/bin/vi
+Alternative: /usr/bin/nvim
+Priority: 30
+
+Name: vim
+Link: /usr/bin/vim
+Alternative: /usr/bin/nvim
+Priority: 30

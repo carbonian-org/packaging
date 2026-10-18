@@ -1,0 +1,54 @@
+Description: Lean wlroots for the Carbonian shell
+ GLES2 rendering on the lean Carbonian Mesa (pixman as the fallback), GBM and dumb
+ buffers, KMS and libinput backends only: no Vulkan renderer, no X11 backend, no Xwayland, no
+ examples package. Keeps LLVM and the X libraries out of the runtime closure.
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+---
+diff -ruN a/debian/control b/debian/control
+--- a/debian/control	2026-10-16 17:41:05.439169554 -0300
++++ b/debian/control	2026-10-16 17:42:01.146770289 -0300
+@@ -105,15 +105,4 @@
+  wlroots is a set of pluggable, composable modules to build a Wayland
+  composior.
+  .
+- This package contains the shared library.
+-
+-Package: libwlroots-0.18-examples
+-Architecture: any
+-Depends:
+- ${misc:Depends},
+- ${shlibs:Depends},
+-Description: Modular wayland compositor library - binaries
+- wlroots is a set of pluggable, composable modules to build a Wayland
+- composior.
+- .
+- This package contains various examples on how to use wlroots.
++ This package contains the shared library.
+\ No newline at end of file
+diff -ruN a/debian/libwlroots-0.18-examples.install b/debian/libwlroots-0.18-examples.install
+--- a/debian/libwlroots-0.18-examples.install	2026-10-16 17:41:05.439436673 -0300
++++ b/debian/libwlroots-0.18-examples.install	2026-10-16 17:42:01.146770289 -0300
+@@ -1,11 +0,0 @@
+-*/examples/cairo-buffer /usr/lib/wlroots-0.18/
+-*/examples/embedded /usr/lib/wlroots-0.18/
+-*/examples/fullscreen-shell /usr/lib/wlroots-0.18/
+-*/examples/output-layers /usr/lib/wlroots-0.18/
+-*/examples/output-layout /usr/lib/wlroots-0.18/
+-*/examples/pointer /usr/lib/wlroots-0.18/
+-*/examples/rotation /usr/lib/wlroots-0.18/
+-*/examples/scene-graph /usr/lib/wlroots-0.18/
+-*/examples/simple /usr/lib/wlroots-0.18/
+-*/examples/tablet /usr/lib/wlroots-0.18/
+-*/examples/touch /usr/lib/wlroots-0.18/
+diff -ruN a/debian/rules b/debian/rules
+--- a/debian/rules	2026-10-16 17:41:05.440131109 -0300
++++ b/debian/rules	2026-10-16 17:42:01.146561250 -0300
+@@ -7,4 +7,6 @@
+ 	dh $@
+ 
+ override_dh_auto_configure:
+-	dh_auto_configure -- -Dbackends=drm,libinput,x11
++	dh_auto_configure -- -Dbackends=drm,libinput -Drenderers=gles2 -Dallocators=gbm \
++		-Dxwayland=disabled -Dexamples=false -Dcolor-management=disabled \
++		-Dlibliftoff=disabled -Dxcb-errors=disabled

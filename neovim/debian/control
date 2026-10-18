@@ -1,0 +1,30 @@
+Source: neovim
+Section: editors
+Priority: optional
+Maintainer: Carbonian Build <carbonian@localhost>
+Build-Depends:
+ debhelper-compat (= 13),
+ cmake (>= 3.16),
+ ninja-build,
+ gettext,
+ libacl1-dev,
+ libluajit-5.1-dev,
+ luajit,
+ libuv1-dev,
+ libunibilium-dev,
+ lua-lpeg,
+Standards-Version: 4.7.0
+Homepage: https://neovim.io/
+Rules-Requires-Root: no
+
+Package: neovim
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Provides: editor, neovim-runtime (= ${binary:Version})
+Replaces: neovim-runtime (<< 0.12)
+Breaks: neovim-runtime (<< 0.12)
+Description: Vim-fork focused on extensibility and usability (Carbonian, kept current)
+ Neovim with its runtime files, from upstream. Carbonian keeps the essential
+ terminal programs current: this build bundles what trixie lacks for 0.12
+ (tree-sitter 0.26 and the parsers Neovim ships, utf8proc 2.11, luv) and takes
+ everything else from the system (LuaJIT, libuv, unibilium, lpeg).
