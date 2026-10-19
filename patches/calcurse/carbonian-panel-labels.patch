@@ -1,0 +1,30 @@
+Description: Label compact panels in their top border
+ Compact panels have no title row, so an empty TODO list was a bare box in the
+ drawer's calendar. The label goes in the top border when it fits.
+Author: Carbonian <carbonian@localhost>
+Forwarded: no
+Last-Update: 2026-10-19
+---
+ src/wins.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/wins.c b/src/wins.c
+index 9f9b9aa..ccbf5a5 100644
+--- a/src/wins.c
++++ b/src/wins.c
+@@ -361,6 +361,15 @@ void wins_scrollwin_draw_deco(struct scrollwin *sw, int hilt)
+ 
+ 	box(sw->win, 0, 0);
+ 
++	/*
++	 * Compact panels have no title row: put the label in the top border,
++	 * so that a panel with nothing in it (an empty TODO list) says what
++	 * it is. Skip it when it does not fit.
++	 */
++	if (conf.compact_panels && sw->label &&
++	    (int)strlen(sw->label) + 4 <= sw->w)
++		mvwprintw(sw->win, 0, 2, " %s ", sw->label);
++
+ 	if (!conf.compact_panels) {
+ 		mvwaddch(sw->win, 2, 0, ACS_LTEE);
+ 		mvwhline(sw->win, 2, 1, ACS_HLINE, sw->w - 2);

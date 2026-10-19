@@ -1,0 +1,77 @@
+Description: Status bar key bindings fit the screen width
+ The bar assumed six bindings per line. Under 72 columns the padding went
+ negative and the columns overlapped (labels cut, "Viek Up"), which is what the
+ drawer's calendar (54 columns) showed. It now shows as many bindings as fit,
+ at least two per line, and restarts the pages on a resize.
+Author: Carbonian <carbonian@localhost>
+Forwarded: no
+Last-Update: 2026-10-19
+---
+ src/wins.c | 31 ++++++++++++++++++++++++++-----
+ 1 file changed, 26 insertions(+), 5 deletions(-)
+
+diff --git a/src/wins.c b/src/wins.c
+index 46ac98e..9f9b9aa 100644
+--- a/src/wins.c
++++ b/src/wins.c
+@@ -465,6 +465,9 @@ void wins_resize(void)
+ 
+ 	if (notify_bar())
+ 		notify_reinit_bar();
++
++	/* The number of bindings per page depends on the width. */
++	wins_reset_status_page();
+ }
+ 
+ /* Show the window with a border and a label. */
+@@ -642,6 +645,24 @@ static int *bindings;
+ static int bindings_size;
+ static unsigned status_page;
+ 
++/*
++ * Number of key bindings per line of the status bar: as many as fit the
++ * width, at most KEYS_CMDS_PER_LINE. A narrower screen would otherwise
++ * overlap the columns.
++ */
++static int status_cmds_per_line(void)
++{
++	int n = col / (KEYS_KEYLEN + KEYS_LABELEN + 1);
++
++	return n < 2 ? 2 : MIN(n, KEYS_CMDS_PER_LINE);
++}
++
++/* Number of binding slots on a status bar page (one is kept for OtherCmd). */
++static int status_slots_per_page(void)
++{
++	return status_cmds_per_line() * 2 - 1;
++}
++
+ /* Sets the current set of key bindings to display in the status bar. */
+ void wins_set_bindings(int *new_bindings, int size)
+ {
+@@ -730,8 +751,8 @@ void wins_update_bindings(void)
+ /* Draws the status bar. */
+ void wins_status_bar(void)
+ {
+-	int page_base = (KEYS_CMDS_PER_LINE * 2 - 1) * (status_page - 1);
+-	int page_size = KEYS_CMDS_PER_LINE * 2;
++	int page_base = status_slots_per_page() * (status_page - 1);
++	int page_size = status_cmds_per_line() * 2;
+ 
+ 	keys_display_bindings_bar(win[STA].p, bindings, bindings_size,
+ 				  page_base, page_size);
+@@ -748,11 +769,11 @@ void wins_other_status_page()
+ {
+ 	/*
+ 	 * Determine the number of completely filled pages of key bindings.
+-	 * There are two lines of bindings and KEYS_CMDS_PER_LINE bindings per
+-	 * line. On each page (other than the last page), one slot is reserved
++	 * There are two lines of bindings and status_cmds_per_line() bindings
++	 * per line. On each page (other than the last page), one slot is reserved
+ 	 * for OtherCmd.
+ 	 */
+-	const int slots_per_page = KEYS_CMDS_PER_LINE * 2 - 1;
++	const int slots_per_page = status_slots_per_page();
+ 	int max_page = bindings_size / slots_per_page;
+ 
+ 	/*
