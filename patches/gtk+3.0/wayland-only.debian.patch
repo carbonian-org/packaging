@@ -1,0 +1,77 @@
+Description: Wayland only: no X11 or Broadway backend, no CUPS, colord or cloud providers
+ The Pi 2 build of GTK 3 for Carbonian, a Wayland-only system: the X11 and Broadway backends,
+ the CUPS print backend (file only), colord and libcloudproviders are left out, so the library
+ needs none of the X client libraries at run time. gtk-update-icon-cache is built here on armhf
+ too (Debian takes it from gtk4 there). The symbols check is relaxed: the gdk_x11_* symbols
+ are gone.
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+Last-Update: 2026-10-20
+---
+diff -ruN a/debian/libgtk-3-bin.install b/debian/libgtk-3-bin.install
+--- a/debian/libgtk-3-bin.install	2025-03-29 19:12:25.000000000 -0300
++++ b/debian/libgtk-3-bin.install	2026-10-20 09:46:12.034611750 -0300
+@@ -1,4 +1,3 @@
+-usr/bin/broadwayd
+ usr/bin/gtk-builder-tool
+ usr/bin/gtk-encode-symbolic-svg
+ usr/bin/gtk-launch
+diff -ruN a/debian/rules b/debian/rules
+--- a/debian/rules	2025-03-29 19:12:25.000000000 -0300
++++ b/debian/rules	2026-10-20 09:46:12.036043955 -0300
+@@ -79,22 +79,22 @@
+ dh_options =
+ 
+ configure_flags_common = \
+-	-Dx11_backend=true \
++	-Dx11_backend=false \
+ 	$(NULL)
+ 
+ configure_flags_deb = \
+ 	--default-library=shared \
+-	-Dbroadway_backend=true \
++	-Dbroadway_backend=false \
+ 	-Dinstalled_tests=true \
+ 	-Dintrospection=true \
+-	-Dprint_backends=cups,file \
++	-Dprint_backends=file \
+ 	$(NULL)
+ 
+ ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
+ configure_flags_deb += --cross-file=$(DEB_HOST_GNU_TYPE)-gobject-introspection.ini
+ endif
+ 
+-ifeq (,$(filter stage1,$(DEB_BUILD_PROFILES)))
++ifeq (,yes)
+ configure_flags_deb += -Dcolord=yes
+ else
+ configure_flags_deb += -Dcolord=no
+@@ -108,7 +108,8 @@
+ 
+ # We don't build gtk-update-icon-cache on release architectures (+ loong64) because we assume they get it from gtk4.
+ # We still build it on -ports architectures (except loong64) because they don't build gtk4 reliably.
+-ifneq (,$(filter amd64 arm64 armel armhf i386 mips64el ppc64el riscv64 s390x loong64,$(DEB_HOST_ARCH)))
++# Carbonian: armhf builds it here, so the Pi does not need gtk4 for it
++ifneq (,$(filter amd64 arm64 armel i386 mips64el ppc64el riscv64 s390x loong64,$(DEB_HOST_ARCH)))
+ dh_options += -Ngtk-update-icon-cache
+ endif
+ 
+@@ -134,7 +135,7 @@
+ # Not in main repository
+ configure_flags_deb += -Dcloudproviders=false
+ else
+-configure_flags_deb += -Dcloudproviders=true
++configure_flags_deb += -Dcloudproviders=false
+ endif
+ 
+ configure_flags_udeb = \
+@@ -147,6 +148,9 @@
+ 	-Dwayland_backend=false \
+ 	$(NULL)
+ 
++# Carbonian: Wayland only; the gdk_x11_* symbols the symbols file lists are gone
++export DPKG_GENSYMBOLS_CHECK_LEVEL = 0
++
+ %:
+ 	dh $@ $(dh_options)
+ 

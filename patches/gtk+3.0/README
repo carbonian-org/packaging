@@ -1,0 +1,15 @@
+gtk+3.0 for the Pi 2 (carbonian-pi2 only, ARCHES armhf): Wayland only.
+
+wayland-only.debian.patch: no X11 or Broadway backend, print to file only (no CUPS), no colord,
+no cloud providers; gtk-update-icon-cache is built on armhf too, so gtk4 is not needed; the
+symbols check is relaxed (the gdk_x11_* symbols are gone).
+
+The factory builds it with the profiles nocheck, nodoc, noudeb (the tests need Xvfb, the udeb is
+X11 only): /srv/build/overrides/gtk+3.0, copied here as OVERRIDES.factory. The arch-all half
+(libgtk-3-common, which must match the +carbonian1 source) is a separate build:
+  sbuild --arch=armhf --arch-all --no-arch-any --profiles=nocheck,nodoc,noudeb <dsc>
+then reprepro includedeb carbonian-pi2 libgtk-3-common_*_all.deb.
+
+Runtime libraries rebuilt for it (plain rebuilds): libdatrie, libthai, libepoxy, pango1.0,
+at-spi2-core. Imported (arch all): at-spi2-common, libthai-data, adwaita-icon-theme,
+hicolor-icon-theme. libX11 is still linked (through cairo), as a library only.
