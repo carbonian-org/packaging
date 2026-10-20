@@ -1,19 +1,14 @@
-# grub2 for carbonian-x86: the quiet boot
+# grub2 for carbonian-x86: not rebuilt any more
 
-Debian's grub2 source already carries Ubuntu's `maybe-quiet.patch` (no "GRUB loading",
-no "Welcome to GRUB!", no cursor, no kernel/initrd messages; hold Shift for them), but
-`debian/rules` enables it (`--enable-quiet-boot`) only for Ubuntu-derived vendors, together
-with the rest of the flicker-free set. Carbonian enables that one option alone.
+Until 2026-10-18 carbonian-x86 carried grub2 rebuilt with `--enable-quiet-boot` (Ubuntu's
+maybe-quiet.patch, already in Debian's source: no "Welcome to GRUB!", no "Loading Linux ..."). It
+broke Secure Boot: Debian's signed grub-efi-amd64-signed and shim match Debian's own grub2 version
+only, so the live ISO failed with "Verification failed: (0x1A) Security Violation" (tools/iso-test.py,
+case boot-uefi-secure). Most notebooks ship with Secure Boot on: it matters more than a line of text.
 
-Built in the carbonian-dev VM (docs/vbox-vms.md), version `<debian>+carbonian1`:
+Now Debian's grub2 and its signed EFI binaries are used as they are. The boot stays quiet anyway:
+the menu is hidden (carbonian-theme's /etc/default/grub.d/carbonian.cfg) and carbonian-theme's
+10_linux wrapper drops the "Loading Linux" and "Loading initial ramdisk" lines.
 
-    apt-get source grub2 && cd grub2-2.12
-    # debian/rules, after the vendor block (DEFAULT_CMDLINE := quiet ... endif):
-    #   confflags += --enable-quiet-boot
-    dch -v 2.12-9+deb13u2+carbonian1 -D carbonian-x86 --force-distribution "Carbonian: --enable-quiet-boot"
-    sudo mk-build-deps -i -r debian/control
-    DEB_BUILD_OPTIONS='nocheck parallel=12' dpkg-buildpackage -b -us -uc
-
-All the binary packages go to carbonian-x86 (branding/build-x86.sh <debs>): they must share
-one version. Caveat: Secure Boot. Debian's signed grub-efi-amd64-signed depends on its own
-grub-efi-amd64-bin version; our unsigned build does not boot with Secure Boot on.
+Machines that installed grub ...+obsian1 keep it until Debian's next grub2 update supersedes it,
+or: `sudo apt install grub-pc=$(apt-cache policy grub-pc | awk '/Candidate/{print $2}')`.
