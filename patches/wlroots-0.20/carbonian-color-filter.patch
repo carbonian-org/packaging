@@ -1,0 +1,274 @@
+Description: a colour filter in the GLES2 renderer (grey, e-ink, sepia, ...)
+ Every shader of the GLES2 renderer ends in rgb' = M * rgb + S * alpha (premultiplied colours), with
+ M (3x3) and S set through wlr_gles2_renderer_set_color_filter(). The stock GLES2 renderer cannot
+ apply an output colour transform (only Vulkan can), and this costs no extra pass over the screen,
+ so it also fits the Pi 2. wlr_scene_set_direct_scanout() lets the compositor keep client buffers off
+ the screen's plane while a filter is on (a scanned-out buffer never goes through the renderer).
+ Identity by default: with no call, the output is unchanged.
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+---
+diff -ruN a/include/render/gles2.h b/include/render/gles2.h
+--- a/include/render/gles2.h	2026-10-20 08:34:14.946258136 -0300
++++ b/include/render/gles2.h	2026-10-20 08:34:14.966258016 -0300
+@@ -34,6 +34,7 @@
+ 	GLint tex_proj;
+ 	GLint tex;
+ 	GLint alpha;
++	GLint cfilter, cshift;
+ 	GLint pos_attrib;
+ };
+ 
+@@ -78,6 +79,7 @@
+ 			GLuint program;
+ 			GLint proj;
+ 			GLint color;
++			GLint cfilter, cshift;
+ 			GLint pos_attrib;
+ 		} quad;
+ 		struct wlr_gles2_tex_shader tex_rgba;
+@@ -85,6 +87,10 @@
+ 		struct wlr_gles2_tex_shader tex_ext;
+ 	} shaders;
+ 
++	// Carbonian: the colour filter (wlr_gles2_renderer_set_color_filter), column-major as GL wants it
++	float cfilter[9], cshift[3];
++	bool cfilter_dirty;
++
+ 	struct wl_list buffers; // wlr_gles2_buffer.link
+ 	struct wl_list textures; // wlr_gles2_texture.link
+ };
+diff -ruN a/include/wlr/render/gles2.h b/include/wlr/render/gles2.h
+--- a/include/wlr/render/gles2.h	2026-10-20 08:34:14.950258112 -0300
++++ b/include/wlr/render/gles2.h	2026-10-20 08:34:14.970257992 -0300
+@@ -33,6 +33,13 @@
+ 
+ struct wlr_egl *wlr_gles2_renderer_get_egl(struct wlr_renderer *renderer);
+ bool wlr_gles2_renderer_check_ext(struct wlr_renderer *renderer, const char *ext);
++/**
++ * Carbonian: a colour filter over everything this renderer draws: rgb' = matrix * rgb + shift * alpha
++ * (premultiplied colours). matrix is 3x3, row-major; NULL for either means the identity (matrix) or
++ * zero (shift). Grey, e-ink, sepia, ... are matrices. Takes effect with the next render pass.
++ */
++void wlr_gles2_renderer_set_color_filter(struct wlr_renderer *renderer,
++	const float *matrix, const float *shift);
+ GLuint wlr_gles2_renderer_get_buffer_fbo(struct wlr_renderer *renderer, struct wlr_buffer *buffer);
+ 
+ struct wlr_gles2_texture_attribs {
+diff -ruN a/include/wlr/types/wlr_scene.h b/include/wlr/types/wlr_scene.h
+--- a/include/wlr/types/wlr_scene.h	2026-10-20 08:34:14.950258112 -0300
++++ b/include/wlr/types/wlr_scene.h	2026-10-20 08:34:14.970257992 -0300
+@@ -360,6 +360,12 @@
+ struct wlr_scene *wlr_scene_create(void);
+ 
+ /**
++ * Carbonian: allow or forbid direct scanout of client buffers (it bypasses the renderer, and so
++ * the renderer's colour filter). Allowed by default.
++ */
++void wlr_scene_set_direct_scanout(struct wlr_scene *scene, bool enabled);
++
++/**
+  * Handles linux_dmabuf_v1 feedback for all surfaces in the scene.
+  *
+  * Asserts that a struct wlr_linux_dmabuf_v1 hasn't already been set for the scene.
+diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
+--- a/render/gles2/renderer.c	2026-10-20 08:34:14.954258088 -0300
++++ b/render/gles2/renderer.c	2026-10-20 08:34:14.974257968 -0300
+@@ -5,6 +5,7 @@
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include <time.h>
+ #include <unistd.h>
+ #include <wayland-server-protocol.h>
+@@ -247,6 +248,29 @@
+ 		return NULL;
+ 	}
+ 
++	if (renderer->cfilter_dirty) {
++		const GLuint progs[] = {renderer->shaders.quad.program, renderer->shaders.tex_rgba.program,
++			renderer->shaders.tex_rgbx.program, renderer->shaders.tex_ext.program};
++		const GLint mats[] = {renderer->shaders.quad.cfilter, renderer->shaders.tex_rgba.cfilter,
++			renderer->shaders.tex_rgbx.cfilter, renderer->shaders.tex_ext.cfilter};
++		const GLint shifts[] = {renderer->shaders.quad.cshift, renderer->shaders.tex_rgba.cshift,
++			renderer->shaders.tex_rgbx.cshift, renderer->shaders.tex_ext.cshift};
++		for (size_t i = 0; i < 4; i++) {
++			if (progs[i] == 0) {
++				continue;
++			}
++			glUseProgram(progs[i]);
++			if (mats[i] >= 0) {
++				glUniformMatrix3fv(mats[i], 1, GL_FALSE, renderer->cfilter);
++			}
++			if (shifts[i] >= 0) {
++				glUniform3fv(shifts[i], 1, renderer->cshift);
++			}
++		}
++		glUseProgram(0);
++		renderer->cfilter_dirty = false;
++	}
++
+ 	struct wlr_gles2_render_timer *timer = NULL;
+ 	if (options->timer) {
+ 		timer = gles2_get_render_timer(options->timer);
+@@ -525,6 +549,8 @@
+ 	if (renderer == NULL) {
+ 		return NULL;
+ 	}
++	renderer->cfilter[0] = renderer->cfilter[4] = renderer->cfilter[8] = 1;   // Carbonian: no filter
++	renderer->cfilter_dirty = true;   // a new program's uniforms start at zero
+ 	wlr_renderer_init(&renderer->wlr_renderer, &renderer_impl, WLR_BUFFER_CAP_DMABUF);
+ 	renderer->wlr_renderer.features.output_color_transform = false;
+ 
+@@ -640,6 +666,8 @@
+ 	}
+ 	renderer->shaders.quad.proj = glGetUniformLocation(prog, "proj");
+ 	renderer->shaders.quad.color = glGetUniformLocation(prog, "color");
++	renderer->shaders.quad.cfilter = glGetUniformLocation(prog, "cfilter");
++	renderer->shaders.quad.cshift = glGetUniformLocation(prog, "cshift");
+ 	renderer->shaders.quad.pos_attrib = glGetAttribLocation(prog, "pos");
+ 
+ 	renderer->shaders.tex_rgba.program = prog =
+@@ -651,6 +679,8 @@
+ 	renderer->shaders.tex_rgba.tex_proj = glGetUniformLocation(prog, "tex_proj");
+ 	renderer->shaders.tex_rgba.tex = glGetUniformLocation(prog, "tex");
+ 	renderer->shaders.tex_rgba.alpha = glGetUniformLocation(prog, "alpha");
++	renderer->shaders.tex_rgba.cfilter = glGetUniformLocation(prog, "cfilter");
++	renderer->shaders.tex_rgba.cshift = glGetUniformLocation(prog, "cshift");
+ 	renderer->shaders.tex_rgba.pos_attrib = glGetAttribLocation(prog, "pos");
+ 
+ 	renderer->shaders.tex_rgbx.program = prog =
+@@ -662,6 +692,8 @@
+ 	renderer->shaders.tex_rgbx.tex_proj = glGetUniformLocation(prog, "tex_proj");
+ 	renderer->shaders.tex_rgbx.tex = glGetUniformLocation(prog, "tex");
+ 	renderer->shaders.tex_rgbx.alpha = glGetUniformLocation(prog, "alpha");
++	renderer->shaders.tex_rgbx.cfilter = glGetUniformLocation(prog, "cfilter");
++	renderer->shaders.tex_rgbx.cshift = glGetUniformLocation(prog, "cshift");
+ 	renderer->shaders.tex_rgbx.pos_attrib = glGetAttribLocation(prog, "pos");
+ 
+ 	if (renderer->exts.OES_egl_image_external) {
+@@ -674,6 +706,8 @@
+ 		renderer->shaders.tex_ext.tex_proj = glGetUniformLocation(prog, "tex_proj");
+ 		renderer->shaders.tex_ext.tex = glGetUniformLocation(prog, "tex");
+ 		renderer->shaders.tex_ext.alpha = glGetUniformLocation(prog, "alpha");
++		renderer->shaders.tex_ext.cfilter = glGetUniformLocation(prog, "cfilter");
++		renderer->shaders.tex_ext.cshift = glGetUniformLocation(prog, "cshift");
+ 		renderer->shaders.tex_ext.pos_attrib = glGetAttribLocation(prog, "pos");
+ 	}
+ 
+@@ -711,6 +745,28 @@
+ 	return NULL;
+ }
+ 
++void wlr_gles2_renderer_set_color_filter(struct wlr_renderer *wlr_renderer,
++		const float *matrix, const float *shift) {
++	struct wlr_gles2_renderer *renderer = gles2_get_renderer(wlr_renderer);
++	float m[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, s[3] = {0, 0, 0}, t[9];
++	if (matrix != NULL) {
++		memcpy(m, matrix, sizeof(m));
++	}
++	if (shift != NULL) {
++		memcpy(s, shift, sizeof(s));
++	}
++	for (int r = 0; r < 3; r++) {   // row-major in, column-major for GL
++		for (int c = 0; c < 3; c++) {
++			t[c * 3 + r] = m[r * 3 + c];
++		}
++	}
++	if (memcmp(t, renderer->cfilter, sizeof(t)) != 0 || memcmp(s, renderer->cshift, sizeof(s)) != 0) {
++		memcpy(renderer->cfilter, t, sizeof(t));
++		memcpy(renderer->cshift, s, sizeof(s));
++		renderer->cfilter_dirty = true;
++	}
++}
++
+ bool wlr_gles2_renderer_check_ext(struct wlr_renderer *wlr_renderer,
+ 		const char *ext) {
+ 	struct wlr_gles2_renderer *renderer = gles2_get_renderer(wlr_renderer);
+diff -ruN a/render/gles2/shaders/quad.frag b/render/gles2/shaders/quad.frag
+--- a/render/gles2/shaders/quad.frag	2026-10-20 08:34:14.954258088 -0300
++++ b/render/gles2/shaders/quad.frag	2026-10-20 08:34:14.974257968 -0300
+@@ -8,6 +8,13 @@
+ varying vec2 v_texcoord;
+ uniform vec4 color;
+ 
++uniform mat3 cfilter;      // Carbonian: a colour filter, rgb' = cfilter * rgb + cshift * alpha
++uniform vec3 cshift;       // (identity and zero: the colours as they are)
++
++vec4 carbonian_filter(vec4 c) {
++	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
++}
++
+ void main() {
+-	gl_FragColor = color;
++	gl_FragColor = carbonian_filter(color);
+ }
+diff -ruN a/render/gles2/shaders/tex_external.frag b/render/gles2/shaders/tex_external.frag
+--- a/render/gles2/shaders/tex_external.frag	2026-10-20 08:34:14.954258088 -0300
++++ b/render/gles2/shaders/tex_external.frag	2026-10-20 08:34:14.974257968 -0300
+@@ -10,6 +10,13 @@
+ uniform samplerExternalOES texture0;
+ uniform float alpha;
+ 
++uniform mat3 cfilter;      // Carbonian: a colour filter, rgb' = cfilter * rgb + cshift * alpha
++uniform vec3 cshift;       // (identity and zero: the colours as they are)
++
++vec4 carbonian_filter(vec4 c) {
++	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
++}
++
+ void main() {
+-	gl_FragColor = texture2D(texture0, v_texcoord) * alpha;
++	gl_FragColor = carbonian_filter(texture2D(texture0, v_texcoord) * alpha);
+ }
+diff -ruN a/render/gles2/shaders/tex_rgba.frag b/render/gles2/shaders/tex_rgba.frag
+--- a/render/gles2/shaders/tex_rgba.frag	2026-10-20 08:34:14.954258088 -0300
++++ b/render/gles2/shaders/tex_rgba.frag	2026-10-20 08:34:14.974257968 -0300
+@@ -8,6 +8,13 @@
+ uniform sampler2D tex;
+ uniform float alpha;
+ 
++uniform mat3 cfilter;      // Carbonian: a colour filter, rgb' = cfilter * rgb + cshift * alpha
++uniform vec3 cshift;       // (identity and zero: the colours as they are)
++
++vec4 carbonian_filter(vec4 c) {
++	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
++}
++
+ void main() {
+-	gl_FragColor = texture2D(tex, v_texcoord) * alpha;
++	gl_FragColor = carbonian_filter(texture2D(tex, v_texcoord) * alpha);
+ }
+diff -ruN a/render/gles2/shaders/tex_rgbx.frag b/render/gles2/shaders/tex_rgbx.frag
+--- a/render/gles2/shaders/tex_rgbx.frag	2026-10-20 08:34:14.954258088 -0300
++++ b/render/gles2/shaders/tex_rgbx.frag	2026-10-20 08:34:14.974257968 -0300
+@@ -8,6 +8,13 @@
+ uniform sampler2D tex;
+ uniform float alpha;
+ 
++uniform mat3 cfilter;      // Carbonian: a colour filter, rgb' = cfilter * rgb + cshift * alpha
++uniform vec3 cshift;       // (identity and zero: the colours as they are)
++
++vec4 carbonian_filter(vec4 c) {
++	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
++}
++
+ void main() {
+-	gl_FragColor = vec4(texture2D(tex, v_texcoord).rgb, 1.0) * alpha;
++	gl_FragColor = carbonian_filter(vec4(texture2D(tex, v_texcoord).rgb, 1.0) * alpha);
+ }
+diff -ruN a/types/scene/wlr_scene.c b/types/scene/wlr_scene.c
+--- a/types/scene/wlr_scene.c	2026-10-20 08:34:14.958258064 -0300
++++ b/types/scene/wlr_scene.c	2026-10-20 08:34:14.974257968 -0300
+@@ -172,6 +172,10 @@
+ 	wl_list_init(&tree->children);
+ }
+ 
++void wlr_scene_set_direct_scanout(struct wlr_scene *scene, bool enabled) {
++	scene->direct_scanout = enabled;
++}
++
+ struct wlr_scene *wlr_scene_create(void) {
+ 	struct wlr_scene *scene = calloc(1, sizeof(*scene));
+ 	if (scene == NULL) {

@@ -1,0 +1,13 @@
+wlroots 0.20 (libwlroots-0.20, the Carbonian rebuild of Debian sid's 0.20.2-1)
+
+carbonian-color-filter.patch   a colour filter in the GLES2 renderer (grey, e-ink, sepia, invert):
+                               wlr_gles2_renderer_set_color_filter(), and wlr_scene_set_direct_scanout().
+                               carbonian-shell finds both with dlsym, so it also runs on a stock
+                               wlroots (the filter then answers "unavailable").
+
+Add it to debian/patches/series of the 0.20.2-1 source (quilt), bump the version
+(0.20.2-1~carbonian13+3), rebuild for carbonian-x86 and for carbonian-pi2 (the Pi has GLES2 only:
+this is the only way it gets the filter). See carbonian/factory/x86/wlroots-0.20/README.md.
+Tested on the Dell (x86, GLES2) with a build of the patched source over the package's library.
+
+REVISION: 1
