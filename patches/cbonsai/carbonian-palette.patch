@@ -1,0 +1,25 @@
+Description: The leaves take the palette's accent
+ cbonsai draws with the terminal's ANSI colours 2 and 10 (green) for the leaves
+ and the pot's rim, so the tree stayed green in every Carbonian palette. They
+ are now ANSI magenta and bright magenta, which every Carbonian palette makes its
+ accent; the wood stays yellow. Follows the palette when it changes (the colours
+ live in the terminal), with no setting.
+Author: Carbonian <carbonian@localhost>
+Forwarded: no
+Last-Update: 2026-10-20
+---
+diff -ruN a/cbonsai.c b/cbonsai.c
+--- a/cbonsai.c
++++ b/cbonsai.c
+@@ -669,6 +669,11 @@
+ 			init_pair(14, 6, bg);
+ 			init_pair(15, 7, bg);
+ 		}
++
++		// the leaves (and the pot's rim) take the palette's accent: ANSI magenta in every
++		// Carbonian palette, its bright one for the fallen leaves; the wood stays yellow
++		init_pair(2, 5, bg);
++		init_pair(10, COLORS >= 16 ? 13 : 5, bg);
+ 	} else {
+ 		printf("%s", "Warning: terminal does not have color support.\n");
+ 	}
