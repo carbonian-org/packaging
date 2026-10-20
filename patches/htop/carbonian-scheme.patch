@@ -1,0 +1,179 @@
+Description: A colour scheme of the palette's accent, the default
+ htop draws with the terminal's 16 colours, which are the palette's, but its
+ schemes use cyan and green where the rest of Carbonian uses the accent (ANSI
+ magenta, in every Carbonian palette). The "Carbonian" scheme (7, after Broken
+ Gray) keeps the default's roles and moves the headers, the function bar, the
+ selection, the meters, the load, the program names and the memory/CPU bars to
+ the accent. It is the default of a new configuration; htoprc's color_scheme
+ still picks any other. No file to generate: the colours follow the palette as
+ the terminal does.
+Author: Carbonian <carbonian@localhost>
+Forwarded: no
+Last-Update: 2026-10-20
+---
+diff -ruN a/CRT.c b/CRT.c
+--- a/CRT.c
++++ b/CRT.c
+@@ -820,7 +820,127 @@
+       [DYNAMIC_YELLOW] = ColorPair(Yellow, Black),
+       [DYNAMIC_WHITE] = ColorPair(White, Black),
+    },
+-   [COLORSCHEME_BROKENGRAY] = { 0 } // dynamically generated.
++   [COLORSCHEME_BROKENGRAY] = { 0 }, // dynamically generated.
++   // the palette's accent (ANSI magenta) where the others have cyan and green: with the terminal's 16
++   // colours being the palette, htop follows it
++   [COLORSCHEME_CARBONIAN] = {
++      [RESET_COLOR] = ColorPair(White, Black),
++      [DEFAULT_COLOR] = ColorPair(White, Black),
++      [FUNCTION_BAR] = ColorPair(Black, Magenta),
++      [FUNCTION_KEY] = ColorPair(White, Black),
++      [PANEL_HEADER_FOCUS] = ColorPair(Black, Magenta),
++      [PANEL_HEADER_UNFOCUS] = ColorPair(Black, Magenta),
++      [PANEL_SELECTION_FOCUS] = ColorPair(Black, Magenta),
++      [PANEL_SELECTION_FOLLOW] = ColorPair(Black, Yellow),
++      [PANEL_SELECTION_UNFOCUS] = ColorPair(Black, White),
++      [FAILED_SEARCH] = ColorPair(Red, Magenta),
++      [FAILED_READ] = A_BOLD | ColorPair(Red, Black),
++      [PAUSED] = A_BOLD | ColorPair(Yellow, Magenta),
++      [UPTIME] = A_BOLD | ColorPair(Magenta, Black),
++      [BATTERY] = A_BOLD | ColorPair(Magenta, Black),
++      [LARGE_NUMBER] = A_BOLD | ColorPair(Red, Black),
++      [METER_SHADOW] = A_BOLD | ColorPairGrayBlack,
++      [METER_TEXT] = ColorPair(Magenta, Black),
++      [METER_VALUE] = A_BOLD | ColorPair(Magenta, Black),
++      [METER_VALUE_ERROR] = A_BOLD | ColorPair(Red, Black),
++      [METER_VALUE_IOREAD] = ColorPair(Magenta, Black),
++      [METER_VALUE_IOWRITE] = A_BOLD | ColorPair(Blue, Black),
++      [METER_VALUE_NOTICE] = A_BOLD | ColorPair(White, Black),
++      [METER_VALUE_OK] = ColorPair(Magenta, Black),
++      [METER_VALUE_WARN] = A_BOLD | ColorPair(Yellow, Black),
++      [LED_COLOR] = ColorPair(Magenta, Black),
++      [TASKS_RUNNING] = A_BOLD | ColorPair(Green, Black),
++      [PROCESS] = A_NORMAL,
++      [PROCESS_SHADOW] = A_BOLD | ColorPairGrayBlack,
++      [PROCESS_TAG] = A_BOLD | ColorPair(Yellow, Black),
++      [PROCESS_MEGABYTES] = ColorPair(Magenta, Black),
++      [PROCESS_GIGABYTES] = A_BOLD | ColorPair(Magenta, Black),
++      [PROCESS_BASENAME] = A_BOLD | ColorPair(Magenta, Black),
++      [PROCESS_TREE] = ColorPair(Magenta, Black),
++      [PROCESS_RUN_STATE] = ColorPair(Green, Black),
++      [PROCESS_D_STATE] = A_BOLD | ColorPair(Red, Black),
++      [PROCESS_HIGH_PRIORITY] = ColorPair(Red, Black),
++      [PROCESS_LOW_PRIORITY] = ColorPair(Green, Black),
++      [PROCESS_NEW] = ColorPair(Black, Magenta),
++      [PROCESS_TOMB] = ColorPair(Black, Red),
++      [PROCESS_THREAD] = ColorPair(Green, Black),
++      [PROCESS_THREAD_BASENAME] = A_BOLD | ColorPair(Green, Black),
++      [PROCESS_COMM] = ColorPair(Cyan, Black),
++      [PROCESS_THREAD_COMM] = A_BOLD | ColorPair(Blue, Black),
++      [PROCESS_PRIV] = ColorPair(Cyan, Black),
++      [BAR_BORDER] = A_BOLD,
++      [BAR_SHADOW] = A_BOLD | ColorPairGrayBlack,
++      [SWAP] = ColorPair(Red, Black),
++      [SWAP_CACHE] = ColorPair(Yellow, Black),
++      [SWAP_FRONTSWAP] = A_BOLD | ColorPairGrayBlack,
++      [GRAPH_1] = A_BOLD | ColorPair(Magenta, Black),
++      [GRAPH_2] = ColorPair(Magenta, Black),
++      [MEMORY_USED] = ColorPair(Magenta, Black),
++      [MEMORY_BUFFERS] = A_BOLD | ColorPair(Blue, Black),
++      [MEMORY_BUFFERS_TEXT] = A_BOLD | ColorPair(Blue, Black),
++      [MEMORY_CACHE] = ColorPair(Yellow, Black),
++      [MEMORY_SHARED] = A_BOLD | ColorPair(Magenta, Black),
++      [MEMORY_COMPRESSED] = A_BOLD | ColorPairGrayBlack,
++      [HUGEPAGE_1] = ColorPair(Green, Black),
++      [HUGEPAGE_2] = ColorPair(Yellow, Black),
++      [HUGEPAGE_3] = ColorPair(Red, Black),
++      [HUGEPAGE_4] = A_BOLD | ColorPair(Blue, Black),
++      [LOAD_AVERAGE_FIFTEEN] = ColorPair(Magenta, Black),
++      [LOAD_AVERAGE_FIVE] = A_BOLD | ColorPair(Magenta, Black),
++      [LOAD_AVERAGE_ONE] = A_BOLD | ColorPair(White, Black),
++      [LOAD] = A_BOLD,
++      [HELP_BOLD] = A_BOLD | ColorPair(Magenta, Black),
++      [HELP_SHADOW] = A_BOLD | ColorPairGrayBlack,
++      [CLOCK] = A_BOLD,
++      [DATE] = A_BOLD,
++      [DATETIME] = A_BOLD,
++      [CHECK_BOX] = ColorPair(Magenta, Black),
++      [CHECK_MARK] = A_BOLD,
++      [CHECK_TEXT] = A_NORMAL,
++      [HOSTNAME] = A_BOLD,
++      [CPU_NICE] = A_BOLD | ColorPair(Cyan, Black),
++      [CPU_NICE_TEXT] = A_BOLD | ColorPair(Cyan, Black),
++      [CPU_NORMAL] = ColorPair(Magenta, Black),
++      [CPU_SYSTEM] = ColorPair(Red, Black),
++      [CPU_IOWAIT] = A_BOLD | ColorPairGrayBlack,
++      [CPU_IRQ] = ColorPair(Yellow, Black),
++      [CPU_SOFTIRQ] = A_BOLD | ColorPair(Magenta, Black),
++      [CPU_STEAL] = ColorPair(Cyan, Black),
++      [CPU_GUEST] = ColorPair(Cyan, Black),
++      [GPU_ENGINE_1] = ColorPair(Green, Black),
++      [GPU_ENGINE_2] = ColorPair(Yellow, Black),
++      [GPU_ENGINE_3] = ColorPair(Red, Black),
++      [GPU_ENGINE_4] = A_BOLD | ColorPair(Blue, Black),
++      [GPU_RESIDUE] = ColorPair(Magenta, Black),
++      [PANEL_EDIT] = ColorPair(White, Blue),
++      [SCREENS_OTH_BORDER] = ColorPair(Blue, Blue),
++      [SCREENS_OTH_TEXT] = ColorPair(Black, Blue),
++      [SCREENS_CUR_BORDER] = ColorPair(Magenta, Magenta),
++      [SCREENS_CUR_TEXT] = ColorPair(Black, Magenta),
++      [PRESSURE_STALL_THREEHUNDRED] = ColorPair(Cyan, Black),
++      [PRESSURE_STALL_SIXTY] = A_BOLD | ColorPair(Cyan, Black),
++      [PRESSURE_STALL_TEN] = A_BOLD | ColorPair(White, Black),
++      [FILE_DESCRIPTOR_USED] = ColorPair(Green, Black),
++      [FILE_DESCRIPTOR_MAX] = A_BOLD | ColorPair(Blue, Black),
++      [ZFS_MFU] = A_BOLD | ColorPair(Blue, Black),
++      [ZFS_MRU] = ColorPair(Yellow, Black),
++      [ZFS_ANON] = ColorPair(Magenta, Black),
++      [ZFS_HEADER] = ColorPair(Cyan, Black),
++      [ZFS_OTHER] = ColorPair(Magenta, Black),
++      [ZFS_COMPRESSED] = A_BOLD | ColorPair(Blue, Black),
++      [ZFS_RATIO] = ColorPair(Magenta, Black),
++      [ZRAM_COMPRESSED] = A_BOLD | ColorPair(Blue, Black),
++      [ZRAM_UNCOMPRESSED] = ColorPair(Yellow, Black),
++      [DYNAMIC_GRAY] = ColorPairGrayBlack,
++      [DYNAMIC_DARKGRAY] = A_BOLD | ColorPairGrayBlack,
++      [DYNAMIC_RED] = ColorPair(Red, Black),
++      [DYNAMIC_GREEN] = ColorPair(Magenta, Black),
++      [DYNAMIC_BLUE] = A_BOLD | ColorPair(Blue, Black),
++      [DYNAMIC_CYAN] = ColorPair(Cyan, Black),
++      [DYNAMIC_MAGENTA] = ColorPair(Magenta, Black),
++      [DYNAMIC_YELLOW] = ColorPair(Yellow, Black),
++      [DYNAMIC_WHITE] = ColorPair(White, Black),
++   }
+ };
+ 
+ static bool CRT_retainScreenOnExit = false;
+diff -ruN a/CRT.h b/CRT.h
+--- a/CRT.h
++++ b/CRT.h
+@@ -37,6 +37,7 @@
+    COLORSCHEME_MIDNIGHT,
+    COLORSCHEME_BLACKNIGHT,
+    COLORSCHEME_BROKENGRAY,
++   COLORSCHEME_CARBONIAN,
+    LAST_COLORSCHEME
+ } ColorScheme;
+ 
+diff -ruN a/ColorsPanel.c b/ColorsPanel.c
+--- a/ColorsPanel.c
++++ b/ColorsPanel.c
+@@ -37,6 +37,7 @@
+    "MC",
+    "Black Night",
+    "Broken Gray",
++   "Carbonian",
+    NULL
+ };
+ 
+diff -ruN a/Settings.c b/Settings.c
+--- a/Settings.c
++++ b/Settings.c
+@@ -861,7 +861,7 @@
+    if (!realpath(this->initialFilename, this->filename))
+       free_and_xStrdup(&this->filename, this->initialFilename);
+ 
+-   this->colorScheme = 0;
++   this->colorScheme = COLORSCHEME_CARBONIAN;   // the palette's accent: htop follows the palette
+ #ifdef HAVE_GETMOUSE
+    this->enableMouse = true;
+ #endif
