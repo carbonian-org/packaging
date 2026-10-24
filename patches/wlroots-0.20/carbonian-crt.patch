@@ -247,7 +247,7 @@ diff -ruN a/render/gles2/shaders/quad.frag b/render/gles2/shaders/quad.frag
 diff -ruN a/render/gles2/shaders/tex_external.frag b/render/gles2/shaders/tex_external.frag
 --- a/render/gles2/shaders/tex_external.frag
 +++ b/render/gles2/shaders/tex_external.frag
-@@ -17,6 +17,50 @@
+@@ -17,6 +17,52 @@
  	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
  }
  
@@ -290,7 +290,9 @@ diff -ruN a/render/gles2/shaders/tex_external.frag b/render/gles2/shaders/tex_ex
 +	}
 +	vec3 l = texture2D(texture0, uv - vec2(texel.x, 0.0)).rgb, r = texture2D(texture0, uv + vec2(texel.x, 0.0)).rgb;
 +	vec3 u = texture2D(texture0, uv - vec2(0.0, texel.y)).rgb, d = texture2D(texture0, uv + vec2(0.0, texel.y)).rgb;
-+	vec3 spill = vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d);
++	// mostly plain light (the mean of the neighbours), with a little of the smear of colour
++	vec3 plain = 0.5 * (l + r) + 0.25 * (u + d);
++	vec3 spill = mix(plain, vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d), 0.3);
 +	c.rgb += crt2.y * 0.6 * max(spill - c.rgb, 0.0);
 +	return c;
 +}
@@ -302,7 +304,7 @@ diff -ruN a/render/gles2/shaders/tex_external.frag b/render/gles2/shaders/tex_ex
 diff -ruN a/render/gles2/shaders/tex_rgba.frag b/render/gles2/shaders/tex_rgba.frag
 --- a/render/gles2/shaders/tex_rgba.frag
 +++ b/render/gles2/shaders/tex_rgba.frag
-@@ -15,6 +15,50 @@
+@@ -15,6 +15,52 @@
  	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
  }
  
@@ -345,7 +347,9 @@ diff -ruN a/render/gles2/shaders/tex_rgba.frag b/render/gles2/shaders/tex_rgba.f
 +	}
 +	vec3 l = texture2D(tex, uv - vec2(texel.x, 0.0)).rgb, r = texture2D(tex, uv + vec2(texel.x, 0.0)).rgb;
 +	vec3 u = texture2D(tex, uv - vec2(0.0, texel.y)).rgb, d = texture2D(tex, uv + vec2(0.0, texel.y)).rgb;
-+	vec3 spill = vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d);
++	// mostly plain light (the mean of the neighbours), with a little of the smear of colour
++	vec3 plain = 0.5 * (l + r) + 0.25 * (u + d);
++	vec3 spill = mix(plain, vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d), 0.3);
 +	c.rgb += crt2.y * 0.6 * max(spill - c.rgb, 0.0);
 +	return c;
 +}
@@ -357,7 +361,7 @@ diff -ruN a/render/gles2/shaders/tex_rgba.frag b/render/gles2/shaders/tex_rgba.f
 diff -ruN a/render/gles2/shaders/tex_rgbx.frag b/render/gles2/shaders/tex_rgbx.frag
 --- a/render/gles2/shaders/tex_rgbx.frag
 +++ b/render/gles2/shaders/tex_rgbx.frag
-@@ -15,6 +15,50 @@
+@@ -15,6 +15,52 @@
  	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
  }
  
@@ -400,7 +404,9 @@ diff -ruN a/render/gles2/shaders/tex_rgbx.frag b/render/gles2/shaders/tex_rgbx.f
 +	}
 +	vec3 l = texture2D(tex, uv - vec2(texel.x, 0.0)).rgb, r = texture2D(tex, uv + vec2(texel.x, 0.0)).rgb;
 +	vec3 u = texture2D(tex, uv - vec2(0.0, texel.y)).rgb, d = texture2D(tex, uv + vec2(0.0, texel.y)).rgb;
-+	vec3 spill = vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d);
++	// mostly plain light (the mean of the neighbours), with a little of the smear of colour
++	vec3 plain = 0.5 * (l + r) + 0.25 * (u + d);
++	vec3 spill = mix(plain, vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d), 0.3);
 +	c.rgb += crt2.y * 0.6 * max(spill - c.rgb, 0.0);
 +	return c;
 +}
