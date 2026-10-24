@@ -1,0 +1,53 @@
+Description: No window leak in infinite mode
+ Every new tree (-i) made new ncurses windows for the tree, the base and the
+ message, and replace_panel() put them in place of the old ones, which were
+ never deleted: about 200 KB a minute with "-l -i -w 2", 186 MB after 20 hours
+ on the Raspberry Pi 2 (the widgets panel and the hot spot run it all day).
+ The old windows are now deleted once their panels hold the new ones; the
+ memory stays flat (3.4 MB in a 40 s run of fast trees, against 4 to 19 MB).
+Author: Carbonian <carbonian@localhost>
+Forwarded: no
+Last-Update: 2026-10-24
+---
+--- a/cbonsai.c
++++ b/cbonsai.c
+@@ -209,7 +209,8 @@
+ 	int baseOriginY = (rows - baseHeight);
+ 	int baseOriginX = (cols / 2) - (baseWidth / 2);
+ 
+-	// create windows
++	// create windows (the previous tree's, in infinite mode, are deleted once their panels let go)
++	WINDOW *oldBase = objects->baseWin, *oldTree = objects->treeWin;
+ 	objects->baseWin = newwin(baseHeight, baseWidth, baseOriginY, baseOriginX);
+ 	objects->treeWin = newwin(rows - baseHeight, cols, 0, 0);
+ 
+@@ -224,6 +225,9 @@
+ 	else
+ 		objects->treePanel = new_panel(objects->treeWin);
+ 
++	if (oldBase) delwin(oldBase);
++	if (oldTree) delwin(oldTree);
++
+ 	drawBase(objects->baseWin, baseType);
+ }
+ 
+@@ -529,7 +533,8 @@
+ 		boxHeight = (strlen(message) / boxWidth) + (strlen(message) / boxWidth);
+ 	}
+ 
+-	// create separate box for message border
++	// create separate box for message border (the previous ones are deleted below)
++	WINDOW *oldBorder = objects->messageBorderWin, *oldMessage = objects->messageWin;
+ 	objects->messageBorderWin = newwin(boxHeight + 2, boxWidth + 4, (maxY * 0.7) - 1, (maxX * 0.7) - 2);
+ 	objects->messageWin = newwin(boxHeight, boxWidth + 1, maxY * 0.7, maxX * 0.7);
+ 
+@@ -547,6 +552,9 @@
+ 		replace_panel(objects->messagePanel, objects->messageWin);
+ 	else
+ 		objects->messagePanel = new_panel(objects->messageWin);
++
++	if (oldBorder) delwin(oldBorder);
++	if (oldMessage) delwin(oldMessage);
+ }
+ 
+ int drawMessage(const struct config *conf, struct ncursesObjects *objects, char* message) {
