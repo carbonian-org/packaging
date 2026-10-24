@@ -1,11 +1,13 @@
-Description: a CRT look in the GLES2 renderer (scanlines, colour mask, vignette)
+Description: a CRT look in the GLES2 renderer (scanlines, colour mask, vignette, light gain, glow)
  Applies after carbonian-color-filter.patch. The fragment shaders end in carbonian_crt(carbonian_filter(c)),
  which works on the output pixel (gl_FragCoord): every `period` rows the last one is dark (`scan`), the
  columns in threes light one colour and dim the others (`mask`), and the corners are darker (`vignette`).
  Set through wlr_gles2_renderer_set_crt(); all zero is off and returns the colour before any maths. The
  renderer sets the output's size at each render pass, since several screens share one renderer. No extra
- pass over the screen (it costs a few operations per pixel, so it also fits the Pi 2); blur, glow and
- curvature would need a pass of their own and are not here.
+ pass over the screen (it costs a few operations per pixel, so it also fits the Pi 2). `boost` is a gain on the
+ light, to pay back what the scanlines take away; `glow` lets the light of a pixel of a client surface leak into its
+ neighbours (red to the right, blue to the left, a little up and down: 4 extra texture reads, only while it is on).
+ A real blur or curvature would need a pass of their own and are not here.
 Author: Carbonian <carbonian@localhost>
 Forwarded: not-needed
 ---
@@ -16,7 +18,7 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
  	GLint tex;
  	GLint alpha;
  	GLint cfilter, cshift;
-+	GLint crt, crt_res;
++	GLint crt, crt_res, crt2, texel;
  	GLint pos_attrib;
  };
  
@@ -24,17 +26,18 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
  			GLint proj;
  			GLint color;
  			GLint cfilter, cshift;
-+			GLint crt, crt_res;
++			GLint crt, crt_res, crt2;
  			GLint pos_attrib;
  		} quad;
  		struct wlr_gles2_tex_shader tex_rgba;
-@@ -90,6 +92,11 @@
+@@ -90,6 +92,12 @@
  	// Carbonian: the colour filter (wlr_gles2_renderer_set_color_filter), column-major as GL wants it
  	float cfilter[9], cshift[3];
  	bool cfilter_dirty;
 +	// Carbonian: the CRT look (wlr_gles2_renderer_set_crt): scanline depth, scanline period (px),
 +	// mask depth, vignette depth; and the size of the output of the last pass
 +	float crt[4];
++	float crt2[2];   // brightness gain and the depth of the glow
 +	int crt_w, crt_h;
 +	bool crt_dirty;
  
@@ -43,31 +46,48 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
 diff -ruN a/include/wlr/render/gles2.h b/include/wlr/render/gles2.h
 --- a/include/wlr/render/gles2.h
 +++ b/include/wlr/render/gles2.h
-@@ -40,6 +40,14 @@
+@@ -40,6 +40,17 @@
   */
  void wlr_gles2_renderer_set_color_filter(struct wlr_renderer *renderer,
  	const float *matrix, const float *shift);
 +/**
 + * Carbonian: a CRT look over everything this renderer draws, per pixel of the output (no extra
 + * pass): dark scanlines every `period` pixel rows (`scan`, 0..1, the depth of the dark row), a
-+ * red-green-blue column mask (`mask`, 0..1) and darker corners (`vignette`, 0..1). All zero is off
-+ * and costs nothing. Applied after the colour filter. Takes effect with the next render pass.
++ * red-green-blue column mask (`mask`, 0..1) and darker corners (`vignette`, 0..1). `boost` (0.5..2,
++ * 1 is none) multiplies the light, to pay back what the scanlines take away; `glow` (0..1) lets the light
++ * of a pixel of a client's surface leak into the ones around it (red to the right, blue to the left, a
++ * little up and down). Scan, mask, vignette and glow zero and boost 1 is off, and costs nothing. Applied
++ * after the colour filter. Takes effect with the next render pass.
 + */
 +void wlr_gles2_renderer_set_crt(struct wlr_renderer *renderer,
-+	float scan, float period, float mask, float vignette);
++	float scan, float period, float mask, float vignette, float boost, float glow);
  GLuint wlr_gles2_renderer_get_buffer_fbo(struct wlr_renderer *renderer, struct wlr_buffer *buffer);
  
  struct wlr_gles2_texture_attribs {
+diff -ruN a/render/gles2/pass.c b/render/gles2/pass.c
+--- a/render/gles2/pass.c
++++ b/render/gles2/pass.c
+@@ -244,6 +244,9 @@
+ 
+ 	glUniform1i(shader->tex, 0);
+ 	glUniform1f(shader->alpha, alpha);
++	if (shader->texel >= 0) {   // Carbonian: for the CRT look's glow, one texel in texture coordinates
++		glUniform2f(shader->texel, 1.0f / texture->wlr_texture.width, 1.0f / texture->wlr_texture.height);
++	}
+ 	set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
+ 	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
+ 
 diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 --- a/render/gles2/renderer.c
 +++ b/render/gles2/renderer.c
-@@ -271,6 +271,35 @@
+@@ -271,6 +271,41 @@
  		renderer->cfilter_dirty = false;
  	}
  
 +	// Carbonian: the CRT look; it needs the size of the output it is drawn on, which changes
 +	// from one pass to the next with several screens, so a size that differs sets it again
-+	bool crt_on = renderer->crt[0] + renderer->crt[2] + renderer->crt[3] > 0;
++	bool crt_on = renderer->crt[0] + renderer->crt[2] + renderer->crt[3] + renderer->crt2[1] > 0 ||
++		renderer->crt2[0] != 1;
 +	if (renderer->crt_dirty || (crt_on &&
 +			(renderer->crt_w != wlr_buffer->width || renderer->crt_h != wlr_buffer->height))) {
 +		const GLuint progs[] = {renderer->shaders.quad.program, renderer->shaders.tex_rgba.program,
@@ -76,6 +96,8 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 +			renderer->shaders.tex_rgbx.crt, renderer->shaders.tex_ext.crt};
 +		const GLint ress[] = {renderer->shaders.quad.crt_res, renderer->shaders.tex_rgba.crt_res,
 +			renderer->shaders.tex_rgbx.crt_res, renderer->shaders.tex_ext.crt_res};
++		const GLint crt2s[] = {renderer->shaders.quad.crt2, renderer->shaders.tex_rgba.crt2,
++			renderer->shaders.tex_rgbx.crt2, renderer->shaders.tex_ext.crt2};
 +		for (size_t i = 0; i < 4; i++) {
 +			if (progs[i] == 0) {
 +				continue;
@@ -83,6 +105,9 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 +			glUseProgram(progs[i]);
 +			if (crts[i] >= 0) {
 +				glUniform4fv(crts[i], 1, renderer->crt);
++			}
++			if (crt2s[i] >= 0) {
++				glUniform2fv(crt2s[i], 1, renderer->crt2);
 +			}
 +			if (ress[i] >= 0) {
 +				glUniform2f(ress[i], (float)wlr_buffer->width, (float)wlr_buffer->height);
@@ -97,57 +122,65 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	struct wlr_gles2_render_timer *timer = NULL;
  	if (options->timer) {
  		timer = gles2_get_render_timer(options->timer);
-@@ -551,6 +580,8 @@
+@@ -551,6 +586,9 @@
  	}
  	renderer->cfilter[0] = renderer->cfilter[4] = renderer->cfilter[8] = 1;   // Carbonian: no filter
  	renderer->cfilter_dirty = true;   // a new program's uniforms start at zero
++	renderer->crt2[0] = 1;
 +	renderer->crt[1] = 3;             // Carbonian: no CRT look (scan, mask, vignette 0), period 3 rows
 +	renderer->crt_dirty = true;
  	wlr_renderer_init(&renderer->wlr_renderer, &renderer_impl, WLR_BUFFER_CAP_DMABUF);
  	renderer->wlr_renderer.features.output_color_transform = false;
  
-@@ -668,6 +699,8 @@
+@@ -668,6 +706,9 @@
  	renderer->shaders.quad.color = glGetUniformLocation(prog, "color");
  	renderer->shaders.quad.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.quad.cshift = glGetUniformLocation(prog, "cshift");
 +	renderer->shaders.quad.crt = glGetUniformLocation(prog, "crt");
 +	renderer->shaders.quad.crt_res = glGetUniformLocation(prog, "crt_res");
++	renderer->shaders.quad.crt2 = glGetUniformLocation(prog, "crt2");
  	renderer->shaders.quad.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	renderer->shaders.tex_rgba.program = prog =
-@@ -681,6 +714,8 @@
+@@ -681,6 +722,10 @@
  	renderer->shaders.tex_rgba.alpha = glGetUniformLocation(prog, "alpha");
  	renderer->shaders.tex_rgba.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.tex_rgba.cshift = glGetUniformLocation(prog, "cshift");
 +	renderer->shaders.tex_rgba.crt = glGetUniformLocation(prog, "crt");
 +	renderer->shaders.tex_rgba.crt_res = glGetUniformLocation(prog, "crt_res");
++	renderer->shaders.tex_rgba.crt2 = glGetUniformLocation(prog, "crt2");
++	renderer->shaders.tex_rgba.texel = glGetUniformLocation(prog, "texel");
  	renderer->shaders.tex_rgba.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	renderer->shaders.tex_rgbx.program = prog =
-@@ -694,6 +729,8 @@
+@@ -694,6 +739,10 @@
  	renderer->shaders.tex_rgbx.alpha = glGetUniformLocation(prog, "alpha");
  	renderer->shaders.tex_rgbx.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.tex_rgbx.cshift = glGetUniformLocation(prog, "cshift");
 +	renderer->shaders.tex_rgbx.crt = glGetUniformLocation(prog, "crt");
 +	renderer->shaders.tex_rgbx.crt_res = glGetUniformLocation(prog, "crt_res");
++	renderer->shaders.tex_rgbx.crt2 = glGetUniformLocation(prog, "crt2");
++	renderer->shaders.tex_rgbx.texel = glGetUniformLocation(prog, "texel");
  	renderer->shaders.tex_rgbx.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	if (renderer->exts.OES_egl_image_external) {
-@@ -708,6 +745,8 @@
+@@ -708,6 +757,10 @@
  		renderer->shaders.tex_ext.alpha = glGetUniformLocation(prog, "alpha");
  		renderer->shaders.tex_ext.cfilter = glGetUniformLocation(prog, "cfilter");
  		renderer->shaders.tex_ext.cshift = glGetUniformLocation(prog, "cshift");
 +		renderer->shaders.tex_ext.crt = glGetUniformLocation(prog, "crt");
 +		renderer->shaders.tex_ext.crt_res = glGetUniformLocation(prog, "crt_res");
++		renderer->shaders.tex_ext.crt2 = glGetUniformLocation(prog, "crt2");
++		renderer->shaders.tex_ext.texel = glGetUniformLocation(prog, "texel");
  		renderer->shaders.tex_ext.pos_attrib = glGetAttribLocation(prog, "pos");
  	}
  
-@@ -767,6 +806,25 @@
+@@ -767,6 +820,29 @@
  	}
  }
  
 +void wlr_gles2_renderer_set_crt(struct wlr_renderer *wlr_renderer,
-+		float scan, float period, float mask, float vignette) {
++		float scan, float period, float mask, float vignette, float boost, float glow) {
 +	struct wlr_gles2_renderer *renderer = gles2_get_renderer(wlr_renderer);
 +	float v[4] = {scan, period, mask, vignette};
 +	for (int i = 0; i < 4; i++) {
@@ -159,8 +192,12 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 +		}
 +	}
 +	v[1] = v[1] < 2 ? 2 : (v[1] > 8 ? 8 : (float)(int)v[1]);
-+	if (memcmp(v, renderer->crt, sizeof(v)) != 0) {
++	float w[2] = {boost, glow};
++	w[0] = !(w[0] >= 0.5f) ? 1 : (w[0] > 2 ? 2 : w[0]);
++	w[1] = !(w[1] >= 0) ? 0 : (w[1] > 1 ? 1 : w[1]);
++	if (memcmp(v, renderer->crt, sizeof(v)) != 0 || memcmp(w, renderer->crt2, sizeof(w)) != 0) {
 +		memcpy(renderer->crt, v, sizeof(v));
++		memcpy(renderer->crt2, w, sizeof(w));
 +		renderer->crt_dirty = true;
 +	}
 +}
@@ -171,15 +208,16 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 diff -ruN a/render/gles2/shaders/quad.frag b/render/gles2/shaders/quad.frag
 --- a/render/gles2/shaders/quad.frag
 +++ b/render/gles2/shaders/quad.frag
-@@ -15,6 +15,33 @@
+@@ -15,6 +15,34 @@
  	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
  }
  
 +uniform vec4 crt;          // Carbonian: the CRT look: scanline depth, period (px), mask depth, vignette depth
-+uniform vec2 crt_res;      // the output's size in px (all zero in crt: off, the colours as they are)
++uniform vec2 crt_res;
++uniform vec2 crt2;         // the light's gain (1: none) and the depth of the glow      // the output's size in px (all zero in crt: off, the colours as they are)
 +
 +vec4 carbonian_crt(vec4 c) {
-+	if (crt.x + crt.z + crt.w == 0.0) {
++	if (crt.x + crt.z + crt.w == 0.0 && crt2.x == 1.0) {
 +		return c;
 +	}
 +	float k = 1.0;
@@ -199,7 +237,7 @@ diff -ruN a/render/gles2/shaders/quad.frag b/render/gles2/shaders/quad.frag
 +		vec2 d = gl_FragCoord.xy / crt_res - 0.5;
 +		k *= 1.0 - crt.w * clamp(dot(d, d) * 2.0, 0.0, 1.0);
 +	}
-+	return vec4(c.rgb * m * k, c.a);
++	return vec4(c.rgb * m * k * crt2.x, c.a);
 +}
 +
  void main() {
@@ -209,15 +247,16 @@ diff -ruN a/render/gles2/shaders/quad.frag b/render/gles2/shaders/quad.frag
 diff -ruN a/render/gles2/shaders/tex_external.frag b/render/gles2/shaders/tex_external.frag
 --- a/render/gles2/shaders/tex_external.frag
 +++ b/render/gles2/shaders/tex_external.frag
-@@ -17,6 +17,33 @@
+@@ -17,6 +17,50 @@
  	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
  }
  
 +uniform vec4 crt;          // Carbonian: the CRT look: scanline depth, period (px), mask depth, vignette depth
-+uniform vec2 crt_res;      // the output's size in px (all zero in crt: off, the colours as they are)
++uniform vec2 crt_res;
++uniform vec2 crt2;         // the light's gain (1: none) and the depth of the glow      // the output's size in px (all zero in crt: off, the colours as they are)
 +
 +vec4 carbonian_crt(vec4 c) {
-+	if (crt.x + crt.z + crt.w == 0.0) {
++	if (crt.x + crt.z + crt.w == 0.0 && crt2.x == 1.0) {
 +		return c;
 +	}
 +	float k = 1.0;
@@ -237,25 +276,42 @@ diff -ruN a/render/gles2/shaders/tex_external.frag b/render/gles2/shaders/tex_ex
 +		vec2 d = gl_FragCoord.xy / crt_res - 0.5;
 +		k *= 1.0 - crt.w * clamp(dot(d, d) * 2.0, 0.0, 1.0);
 +	}
-+	return vec4(c.rgb * m * k, c.a);
++	return vec4(c.rgb * m * k * crt2.x, c.a);
++}
++
++uniform vec2 texel;        // one texel of the texture, for the glow
++
++// the glow: the light of a pixel leaks into the ones around it (what is brighter than this pixel and
++// next to it): red to the right and blue to the left, as a tube's smear, and a little up and down
++vec4 carbonian_sample(vec2 uv) {
++	vec4 c = texture2D(texture0, uv);
++	if (crt2.y == 0.0) {
++		return c;
++	}
++	vec3 l = texture2D(texture0, uv - vec2(texel.x, 0.0)).rgb, r = texture2D(texture0, uv + vec2(texel.x, 0.0)).rgb;
++	vec3 u = texture2D(texture0, uv - vec2(0.0, texel.y)).rgb, d = texture2D(texture0, uv + vec2(0.0, texel.y)).rgb;
++	vec3 spill = vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d);
++	c.rgb += crt2.y * 0.6 * max(spill - c.rgb, 0.0);
++	return c;
 +}
 +
  void main() {
 -	gl_FragColor = carbonian_filter(texture2D(texture0, v_texcoord) * alpha);
-+	gl_FragColor = carbonian_crt(carbonian_filter(texture2D(texture0, v_texcoord) * alpha));
++	gl_FragColor = carbonian_crt(carbonian_filter(carbonian_sample(v_texcoord) * alpha));
  }
 diff -ruN a/render/gles2/shaders/tex_rgba.frag b/render/gles2/shaders/tex_rgba.frag
 --- a/render/gles2/shaders/tex_rgba.frag
 +++ b/render/gles2/shaders/tex_rgba.frag
-@@ -15,6 +15,33 @@
+@@ -15,6 +15,50 @@
  	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
  }
  
 +uniform vec4 crt;          // Carbonian: the CRT look: scanline depth, period (px), mask depth, vignette depth
-+uniform vec2 crt_res;      // the output's size in px (all zero in crt: off, the colours as they are)
++uniform vec2 crt_res;
++uniform vec2 crt2;         // the light's gain (1: none) and the depth of the glow      // the output's size in px (all zero in crt: off, the colours as they are)
 +
 +vec4 carbonian_crt(vec4 c) {
-+	if (crt.x + crt.z + crt.w == 0.0) {
++	if (crt.x + crt.z + crt.w == 0.0 && crt2.x == 1.0) {
 +		return c;
 +	}
 +	float k = 1.0;
@@ -275,25 +331,42 @@ diff -ruN a/render/gles2/shaders/tex_rgba.frag b/render/gles2/shaders/tex_rgba.f
 +		vec2 d = gl_FragCoord.xy / crt_res - 0.5;
 +		k *= 1.0 - crt.w * clamp(dot(d, d) * 2.0, 0.0, 1.0);
 +	}
-+	return vec4(c.rgb * m * k, c.a);
++	return vec4(c.rgb * m * k * crt2.x, c.a);
++}
++
++uniform vec2 texel;        // one texel of the texture, for the glow
++
++// the glow: the light of a pixel leaks into the ones around it (what is brighter than this pixel and
++// next to it): red to the right and blue to the left, as a tube's smear, and a little up and down
++vec4 carbonian_sample(vec2 uv) {
++	vec4 c = texture2D(tex, uv);
++	if (crt2.y == 0.0) {
++		return c;
++	}
++	vec3 l = texture2D(tex, uv - vec2(texel.x, 0.0)).rgb, r = texture2D(tex, uv + vec2(texel.x, 0.0)).rgb;
++	vec3 u = texture2D(tex, uv - vec2(0.0, texel.y)).rgb, d = texture2D(tex, uv + vec2(0.0, texel.y)).rgb;
++	vec3 spill = vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d);
++	c.rgb += crt2.y * 0.6 * max(spill - c.rgb, 0.0);
++	return c;
 +}
 +
  void main() {
 -	gl_FragColor = carbonian_filter(texture2D(tex, v_texcoord) * alpha);
-+	gl_FragColor = carbonian_crt(carbonian_filter(texture2D(tex, v_texcoord) * alpha));
++	gl_FragColor = carbonian_crt(carbonian_filter(carbonian_sample(v_texcoord) * alpha));
  }
 diff -ruN a/render/gles2/shaders/tex_rgbx.frag b/render/gles2/shaders/tex_rgbx.frag
 --- a/render/gles2/shaders/tex_rgbx.frag
 +++ b/render/gles2/shaders/tex_rgbx.frag
-@@ -15,6 +15,33 @@
+@@ -15,6 +15,50 @@
  	return vec4(cfilter * c.rgb + cshift * c.a, c.a);
  }
  
 +uniform vec4 crt;          // Carbonian: the CRT look: scanline depth, period (px), mask depth, vignette depth
-+uniform vec2 crt_res;      // the output's size in px (all zero in crt: off, the colours as they are)
++uniform vec2 crt_res;
++uniform vec2 crt2;         // the light's gain (1: none) and the depth of the glow      // the output's size in px (all zero in crt: off, the colours as they are)
 +
 +vec4 carbonian_crt(vec4 c) {
-+	if (crt.x + crt.z + crt.w == 0.0) {
++	if (crt.x + crt.z + crt.w == 0.0 && crt2.x == 1.0) {
 +		return c;
 +	}
 +	float k = 1.0;
@@ -313,10 +386,26 @@ diff -ruN a/render/gles2/shaders/tex_rgbx.frag b/render/gles2/shaders/tex_rgbx.f
 +		vec2 d = gl_FragCoord.xy / crt_res - 0.5;
 +		k *= 1.0 - crt.w * clamp(dot(d, d) * 2.0, 0.0, 1.0);
 +	}
-+	return vec4(c.rgb * m * k, c.a);
++	return vec4(c.rgb * m * k * crt2.x, c.a);
++}
++
++uniform vec2 texel;        // one texel of the texture, for the glow
++
++// the glow: the light of a pixel leaks into the ones around it (what is brighter than this pixel and
++// next to it): red to the right and blue to the left, as a tube's smear, and a little up and down
++vec4 carbonian_sample(vec2 uv) {
++	vec4 c = texture2D(tex, uv);
++	if (crt2.y == 0.0) {
++		return c;
++	}
++	vec3 l = texture2D(tex, uv - vec2(texel.x, 0.0)).rgb, r = texture2D(tex, uv + vec2(texel.x, 0.0)).rgb;
++	vec3 u = texture2D(tex, uv - vec2(0.0, texel.y)).rgb, d = texture2D(tex, uv + vec2(0.0, texel.y)).rgb;
++	vec3 spill = vec3(l.r, 0.5 * (l.g + r.g), r.b) + 0.25 * (u + d);
++	c.rgb += crt2.y * 0.6 * max(spill - c.rgb, 0.0);
++	return c;
 +}
 +
  void main() {
 -	gl_FragColor = carbonian_filter(vec4(texture2D(tex, v_texcoord).rgb, 1.0) * alpha);
-+	gl_FragColor = carbonian_crt(carbonian_filter(vec4(texture2D(tex, v_texcoord).rgb, 1.0) * alpha));
++	gl_FragColor = carbonian_crt(carbonian_filter(vec4(carbonian_sample(v_texcoord).rgb, 1.0) * alpha));
  }
