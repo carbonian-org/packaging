@@ -1,4 +1,4 @@
-Description: a CRT look in the GLES2 renderer (scanlines, colour mask, vignette, light gain, glow, curve)
+Description: a CRT look in the GLES2 renderer (scanlines, colour mask, vignette, light gain, glow, curve, a shader of the user's)
  Applies after carbonian-color-filter.patch. The fragment shaders end in carbonian_crt(carbonian_filter(c)),
  which works on the output pixel (gl_FragCoord): every `period` rows the last one is dark (`scan`), the
  columns in threes light one colour and dim the others (`mask`), and the corners are darker (`vignette`).
@@ -10,6 +10,8 @@ Description: a CRT look in the GLES2 renderer (scanlines, colour mask, vignette,
  A curved screen (wlr_gles2_renderer_set_curve) does take a pass of its own: the scene is drawn into a texture of the
  output's size and drawn again, curved, into the buffer, with the scanlines, mask and vignette applied in screen space.
  The compositor sets it only around the frames of its outputs, and has to damage the whole output each frame.
+ wlr_gles2_renderer_set_post_shader() replaces the built-in second drawing with a fragment shader of the user's (GLSL ES
+ 1.00, main() only; uniforms tex, crt, crt2, crt_res, curve, time); one that fails to compile is logged and not used.
 Author: Carbonian <carbonian@localhost>
 Forwarded: not-needed
 ---
@@ -32,7 +34,7 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
  			GLint pos_attrib;
  		} quad;
  		struct wlr_gles2_tex_shader tex_rgba;
-@@ -90,6 +92,18 @@
+@@ -90,6 +92,26 @@
  	// Carbonian: the colour filter (wlr_gles2_renderer_set_color_filter), column-major as GL wants it
  	float cfilter[9], cshift[3];
  	bool cfilter_dirty;
@@ -45,13 +47,21 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
 +	// Carbonian: a curved screen (wlr_gles2_renderer_set_curve): the scene is drawn into a texture of the
 +	// output's size, and drawn again, curved, into the output's buffer (with the CRT look in screen space)
 +	float curve;
++	bool post_on;                 // set by the compositor around the frames of its outputs
++	char *post_user_src;          // a fragment shader of the user's, to draw the second drawing with
++	GLuint post_user_prog;
++	bool post_user_failed;
++	GLint post_user_u[6];         // tex, crt, crt2, crt_res, curve, time
++	GLint post_user_a_pos;
++	char post_err[240];
++	bool crt_post_applied;        // what the scene's shaders were last given: for the post drawing, or not
 +	GLuint post_prog, post_fbo, post_tex;
 +	GLint post_u_tex, post_u_crt, post_u_crt2, post_u_res, post_u_curve, post_a_pos;
 +	int post_w, post_h;
  
  	struct wl_list buffers; // wlr_gles2_buffer.link
  	struct wl_list textures; // wlr_gles2_texture.link
-@@ -145,6 +159,7 @@
+@@ -145,6 +167,7 @@
  	struct wlr_gles2_render_timer *timer;
  	struct wlr_drm_syncobj_timeline *signal_timeline;
  	uint64_t signal_point;
@@ -59,11 +69,12 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
  };
  
  bool is_gles2_pixel_format_supported(const struct wlr_gles2_renderer *renderer,
-@@ -156,6 +171,9 @@
+@@ -156,6 +179,10 @@
  	struct wlr_drm_format_set *out);
  
  GLuint gles2_buffer_get_fbo(struct wlr_gles2_buffer *buffer);
 +// Carbonian: the curved screen
++bool gles2_post_active(const struct wlr_gles2_renderer *renderer);
 +bool gles2_post_begin(struct wlr_gles2_renderer *renderer, int width, int height);
 +void gles2_post_draw(struct wlr_gles2_renderer *renderer, GLuint fbo, int width, int height);
  
@@ -72,7 +83,7 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
 diff -ruN a/include/wlr/render/gles2.h b/include/wlr/render/gles2.h
 --- a/include/wlr/render/gles2.h
 +++ b/include/wlr/render/gles2.h
-@@ -40,6 +40,26 @@
+@@ -40,6 +40,42 @@
   */
  void wlr_gles2_renderer_set_color_filter(struct wlr_renderer *renderer,
  	const float *matrix, const float *shift);
@@ -96,6 +107,22 @@ diff -ruN a/include/wlr/render/gles2.h b/include/wlr/render/gles2.h
 + * outputs, so its own offscreen passes are not curved, and has to damage the whole output each frame.
 + */
 +void wlr_gles2_renderer_set_curve(struct wlr_renderer *renderer, float strength);
++/**
++ * Carbonian: the curve and the user's shader below only act while this is on: the compositor turns it on
++ * around the frame of each of its outputs.
++ */
++void wlr_gles2_renderer_set_post_on(struct wlr_renderer *renderer, bool on);
++/**
++ * Carbonian: a fragment shader of the user's for the second drawing, in place of the built-in one (which
++ * curves and applies the CRT look). `source` is GLSL ES 1.00 without the declarations: it gets
++ *   varying vec2 uv;  uniform sampler2D tex;  uniform vec4 crt;  uniform vec2 crt2;  uniform vec2 crt_res;
++ *   uniform vec2 curve;  uniform float time;
++ * (uv 0..1 over the output, tex the scene, crt and crt2 the CRT look's numbers, crt_res the output's size in
++ * px, curve.x the curve, time in seconds) and has to write gl_FragColor in main(). NULL puts the built-in one
++ * back. A source that does not compile is logged and the built-in one is used; see _get_post_error().
++ */
++void wlr_gles2_renderer_set_post_shader(struct wlr_renderer *renderer, const char *source);
++const char *wlr_gles2_renderer_get_post_error(struct wlr_renderer *renderer);
  GLuint wlr_gles2_renderer_get_buffer_fbo(struct wlr_renderer *renderer, struct wlr_buffer *buffer);
  
  struct wlr_gles2_texture_attribs {
@@ -129,7 +156,7 @@ diff -ruN a/render/gles2/pass.c b/render/gles2/pass.c
  
  	push_gles2_debug(renderer);
 -	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-+	if (renderer->curve > 0 && gles2_post_begin(renderer, wlr_buffer->width, wlr_buffer->height)) {
++	if (gles2_post_active(renderer) && gles2_post_begin(renderer, wlr_buffer->width, wlr_buffer->height)) {
 +		pass->post = true;   // Carbonian: into the renderer's own texture (bound by now), curved at submit
 +	} else {
 +		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -140,13 +167,17 @@ diff -ruN a/render/gles2/pass.c b/render/gles2/pass.c
 diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 --- a/render/gles2/renderer.c
 +++ b/render/gles2/renderer.c
-@@ -220,6 +220,15 @@
+@@ -220,6 +220,19 @@
  	glDeleteProgram(renderer->shaders.tex_rgba.program);
  	glDeleteProgram(renderer->shaders.tex_rgbx.program);
  	glDeleteProgram(renderer->shaders.tex_ext.program);
 +	if (renderer->post_prog) {
 +		glDeleteProgram(renderer->post_prog);
 +	}
++	if (renderer->post_user_prog) {
++		glDeleteProgram(renderer->post_user_prog);
++	}
++	free(renderer->post_user_src);
 +	if (renderer->post_fbo) {
 +		glDeleteFramebuffers(1, &renderer->post_fbo);
 +	}
@@ -156,15 +187,15 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	pop_gles2_debug(renderer);
  
  	if (renderer->exts.KHR_debug) {
-@@ -271,6 +280,45 @@
+@@ -271,6 +284,46 @@
  		renderer->cfilter_dirty = false;
  	}
  
 +	// Carbonian: the CRT look; it needs the size of the output it is drawn on, which changes
 +	// from one pass to the next with several screens, so a size that differs sets it again
 +	bool crt_on = renderer->crt[0] + renderer->crt[2] + renderer->crt[3] + renderer->crt2[1] > 0 ||
-+		renderer->crt2[0] != 1 || renderer->curve > 0;
-+	if (renderer->crt_dirty || (crt_on &&
++		renderer->crt2[0] != 1 || renderer->curve > 0 || renderer->post_user_src != NULL;
++	if (renderer->crt_dirty || renderer->crt_post_applied != gles2_post_active(renderer) || (crt_on &&
 +			(renderer->crt_w != wlr_buffer->width || renderer->crt_h != wlr_buffer->height))) {
 +		const GLuint progs[] = {renderer->shaders.quad.program, renderer->shaders.tex_rgba.program,
 +			renderer->shaders.tex_rgbx.program, renderer->shaders.tex_ext.program};
@@ -177,7 +208,8 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 +		// with a curved screen the scanlines, mask, vignette and gain are done in the second drawing
 +		// (in screen space), so the scene's own shaders only keep the glow
 +		const float scene_crt[4] = {0, renderer->crt[1], 0, 0}, scene_crt2[2] = {1, renderer->crt2[1]};
-+		const bool post = renderer->curve > 0;
++		const bool post = gles2_post_active(renderer);
++		renderer->crt_post_applied = post;
 +		for (size_t i = 0; i < 4; i++) {
 +			if (progs[i] == 0) {
 +				continue;
@@ -202,7 +234,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	struct wlr_gles2_render_timer *timer = NULL;
  	if (options->timer) {
  		timer = gles2_get_render_timer(options->timer);
-@@ -551,6 +599,9 @@
+@@ -551,6 +604,9 @@
  	}
  	renderer->cfilter[0] = renderer->cfilter[4] = renderer->cfilter[8] = 1;   // Carbonian: no filter
  	renderer->cfilter_dirty = true;   // a new program's uniforms start at zero
@@ -212,7 +244,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	wlr_renderer_init(&renderer->wlr_renderer, &renderer_impl, WLR_BUFFER_CAP_DMABUF);
  	renderer->wlr_renderer.features.output_color_transform = false;
  
-@@ -668,6 +719,9 @@
+@@ -668,6 +724,9 @@
  	renderer->shaders.quad.color = glGetUniformLocation(prog, "color");
  	renderer->shaders.quad.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.quad.cshift = glGetUniformLocation(prog, "cshift");
@@ -222,7 +254,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	renderer->shaders.quad.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	renderer->shaders.tex_rgba.program = prog =
-@@ -681,6 +735,10 @@
+@@ -681,6 +740,10 @@
  	renderer->shaders.tex_rgba.alpha = glGetUniformLocation(prog, "alpha");
  	renderer->shaders.tex_rgba.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.tex_rgba.cshift = glGetUniformLocation(prog, "cshift");
@@ -233,7 +265,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	renderer->shaders.tex_rgba.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	renderer->shaders.tex_rgbx.program = prog =
-@@ -694,6 +752,10 @@
+@@ -694,6 +757,10 @@
  	renderer->shaders.tex_rgbx.alpha = glGetUniformLocation(prog, "alpha");
  	renderer->shaders.tex_rgbx.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.tex_rgbx.cshift = glGetUniformLocation(prog, "cshift");
@@ -244,7 +276,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	renderer->shaders.tex_rgbx.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	if (renderer->exts.OES_egl_image_external) {
-@@ -708,6 +770,10 @@
+@@ -708,6 +775,10 @@
  		renderer->shaders.tex_ext.alpha = glGetUniformLocation(prog, "alpha");
  		renderer->shaders.tex_ext.cfilter = glGetUniformLocation(prog, "cfilter");
  		renderer->shaders.tex_ext.cshift = glGetUniformLocation(prog, "cshift");
@@ -255,19 +287,36 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  		renderer->shaders.tex_ext.pos_attrib = glGetAttribLocation(prog, "pos");
  	}
  
-@@ -767,6 +833,153 @@
+@@ -767,6 +838,266 @@
  	}
  }
  
++bool gles2_post_active(const struct wlr_gles2_renderer *renderer) {
++	return renderer->post_on && (renderer->curve > 0 || renderer->post_user_src != NULL);
++}
++
 +void wlr_gles2_renderer_set_curve(struct wlr_renderer *wlr_renderer, float strength) {
 +	struct wlr_gles2_renderer *renderer = gles2_get_renderer(wlr_renderer);
-+	float v = !(strength >= 0) ? 0 : (strength > 0.2f ? 0.2f : strength);
-+	if (v != renderer->curve) {
-+		if ((v > 0) != (renderer->curve > 0)) {
-+			renderer->crt_dirty = true;   // the scene's shaders get another set of values
-+		}
-+		renderer->curve = v;
-+	}
++	renderer->curve = !(strength >= 0) ? 0 : (strength > 0.2f ? 0.2f : strength);
++}
++
++void wlr_gles2_renderer_set_post_on(struct wlr_renderer *wlr_renderer, bool on) {
++	gles2_get_renderer(wlr_renderer)->post_on = on;
++}
++
++void wlr_gles2_renderer_set_post_shader(struct wlr_renderer *wlr_renderer, const char *source) {
++	struct wlr_gles2_renderer *renderer = gles2_get_renderer(wlr_renderer);
++	free(renderer->post_user_src);
++	renderer->post_user_src = (source != NULL && source[0] != 0 && strlen(source) < 65536) ? strdup(source) : NULL;
++	// the program is made (or thrown away) with the next pass, which has the GL context
++	renderer->post_user_failed = false;
++	renderer->post_err[0] = 0;
++	renderer->crt_dirty = true;
++	renderer->post_user_u[0] = -2;   // marks "rebuild"
++}
++
++const char *wlr_gles2_renderer_get_post_error(struct wlr_renderer *wlr_renderer) {
++	return gles2_get_renderer(wlr_renderer)->post_err;
 +}
 +
 +static const char post_vert_src[] =
@@ -317,7 +366,87 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 +	"}\n";
 +
 +// the texture the scene is drawn into: made (or made again) for an output's size; true when it is bound
++static const char post_user_prelude[] =
++	"#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
++	"precision highp float;\n"
++	"#else\n"
++	"precision mediump float;\n"
++	"#endif\n"
++	"varying vec2 uv;\n"
++	"uniform sampler2D tex;\n"
++	"uniform vec4 crt;\n"
++	"uniform vec2 crt2;\n"
++	"uniform vec2 crt_res;\n"
++	"uniform vec2 curve;\n"
++	"uniform float time;\n"
++	"#line 1\n";
++
++// the user's program: made when there is a new source (post_user_u[0] == -2) and none failed yet
++static void post_user_build(struct wlr_gles2_renderer *renderer) {
++	if (renderer->post_user_u[0] != -2) {
++		return;
++	}
++	renderer->post_user_u[0] = -1;
++	if (renderer->post_user_prog) {
++		glDeleteProgram(renderer->post_user_prog);
++		renderer->post_user_prog = 0;
++	}
++	if (renderer->post_user_src == NULL) {
++		return;
++	}
++	size_t n = sizeof(post_user_prelude) + strlen(renderer->post_user_src);
++	char *src = malloc(n);
++	if (src == NULL) {
++		return;
++	}
++	snprintf(src, n, "%s%s", post_user_prelude, renderer->post_user_src);
++	GLuint vert = compile_shader(renderer, GL_VERTEX_SHADER, post_vert_src);
++	GLuint frag = 0;
++	GLuint prog = 0;
++	if (vert) {
++		frag = glCreateShader(GL_FRAGMENT_SHADER);
++		glShaderSource(frag, 1, (const GLchar *const *)&(const GLchar *){src}, NULL);
++		glCompileShader(frag);
++		GLint ok = 0;
++		glGetShaderiv(frag, GL_COMPILE_STATUS, &ok);
++		if (!ok) {
++			glGetShaderInfoLog(frag, sizeof(renderer->post_err), NULL, renderer->post_err);
++		} else {
++			prog = glCreateProgram();
++			glAttachShader(prog, vert);
++			glAttachShader(prog, frag);
++			glLinkProgram(prog);
++			glGetProgramiv(prog, GL_LINK_STATUS, &ok);
++			if (!ok) {
++				glGetProgramInfoLog(prog, sizeof(renderer->post_err), NULL, renderer->post_err);
++				glDeleteProgram(prog);
++				prog = 0;
++			}
++		}
++		glDeleteShader(frag);
++		glDeleteShader(vert);
++	}
++	free(src);
++	if (prog == 0) {
++		wlr_log(WLR_ERROR, "the user's post shader does not work (the built-in one is used): %s", renderer->post_err);
++		renderer->post_user_failed = true;
++		return;
++	}
++	renderer->post_user_prog = prog;
++	renderer->post_user_u[0] = glGetUniformLocation(prog, "tex");
++	renderer->post_user_u[1] = glGetUniformLocation(prog, "crt");
++	renderer->post_user_u[2] = glGetUniformLocation(prog, "crt2");
++	renderer->post_user_u[3] = glGetUniformLocation(prog, "crt_res");
++	renderer->post_user_u[4] = glGetUniformLocation(prog, "curve");
++	renderer->post_user_u[5] = glGetUniformLocation(prog, "time");
++	renderer->post_user_a_pos = glGetAttribLocation(prog, "pos");
++	if (renderer->post_user_u[0] == -2) {
++		renderer->post_user_u[0] = -1;   // never again the marker
++	}
++}
++
 +bool gles2_post_begin(struct wlr_gles2_renderer *renderer, int width, int height) {
++	post_user_build(renderer);
 +	if (renderer->post_prog == 0) {
 +		renderer->post_prog = link_program(renderer, post_vert_src, post_frag_src);
 +		if (renderer->post_prog == 0) {
@@ -367,18 +496,34 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 +	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 +	glViewport(0, 0, width, height);
 +	glDisable(GL_BLEND);
-+	glUseProgram(renderer->post_prog);
++	bool user = renderer->post_user_prog != 0 && !renderer->post_user_failed;
++	glUseProgram(user ? renderer->post_user_prog : renderer->post_prog);
 +	glActiveTexture(GL_TEXTURE0);
 +	glBindTexture(GL_TEXTURE_2D, renderer->post_tex);
-+	glUniform1i(renderer->post_u_tex, 0);
-+	glUniform4fv(renderer->post_u_crt, 1, renderer->crt);
-+	glUniform2fv(renderer->post_u_crt2, 1, renderer->crt2);
-+	glUniform2f(renderer->post_u_res, (float)width, (float)height);
-+	glUniform2f(renderer->post_u_curve, renderer->curve, 0);
-+	glEnableVertexAttribArray(renderer->post_a_pos);
-+	glVertexAttribPointer(renderer->post_a_pos, 2, GL_FLOAT, GL_FALSE, 0, quad);
++	GLint a_pos;
++	if (user) {
++		struct timespec ts;
++		clock_gettime(CLOCK_MONOTONIC, &ts);
++		const GLint *u = renderer->post_user_u;
++		if (u[0] >= 0) glUniform1i(u[0], 0);
++		if (u[1] >= 0) glUniform4fv(u[1], 1, renderer->crt);
++		if (u[2] >= 0) glUniform2fv(u[2], 1, renderer->crt2);
++		if (u[3] >= 0) glUniform2f(u[3], (float)width, (float)height);
++		if (u[4] >= 0) glUniform2f(u[4], renderer->curve, 0);
++		if (u[5] >= 0) glUniform1f(u[5], (float)(ts.tv_sec % 3600) + ts.tv_nsec / 1e9f);
++		a_pos = renderer->post_user_a_pos;
++	} else {
++		glUniform1i(renderer->post_u_tex, 0);
++		glUniform4fv(renderer->post_u_crt, 1, renderer->crt);
++		glUniform2fv(renderer->post_u_crt2, 1, renderer->crt2);
++		glUniform2f(renderer->post_u_res, (float)width, (float)height);
++		glUniform2f(renderer->post_u_curve, renderer->curve, 0);
++		a_pos = renderer->post_a_pos;
++	}
++	glEnableVertexAttribArray(a_pos);
++	glVertexAttribPointer(a_pos, 2, GL_FLOAT, GL_FALSE, 0, quad);
 +	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-+	glDisableVertexAttribArray(renderer->post_a_pos);
++	glDisableVertexAttribArray(a_pos);
 +	glBindTexture(GL_TEXTURE_2D, 0);
 +	glUseProgram(0);
 +}
