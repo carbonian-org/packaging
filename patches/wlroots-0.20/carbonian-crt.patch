@@ -1,4 +1,4 @@
-Description: a CRT look in the GLES2 renderer (scanlines, colour mask, vignette, light gain, glow)
+Description: a CRT look in the GLES2 renderer (scanlines, colour mask, vignette, light gain, glow, curve)
  Applies after carbonian-color-filter.patch. The fragment shaders end in carbonian_crt(carbonian_filter(c)),
  which works on the output pixel (gl_FragCoord): every `period` rows the last one is dark (`scan`), the
  columns in threes light one colour and dim the others (`mask`), and the corners are darker (`vignette`).
@@ -7,7 +7,9 @@ Description: a CRT look in the GLES2 renderer (scanlines, colour mask, vignette,
  pass over the screen (it costs a few operations per pixel, so it also fits the Pi 2). `boost` is a gain on the
  light, to pay back what the scanlines take away; `glow` lets the light of a pixel of a client surface leak into its
  neighbours (red to the right, blue to the left, a little up and down: 4 extra texture reads, only while it is on).
- A real blur or curvature would need a pass of their own and are not here.
+ A curved screen (wlr_gles2_renderer_set_curve) does take a pass of its own: the scene is drawn into a texture of the
+ output's size and drawn again, curved, into the buffer, with the scanlines, mask and vignette applied in screen space.
+ The compositor sets it only around the frames of its outputs, and has to damage the whole output each frame.
 Author: Carbonian <carbonian@localhost>
 Forwarded: not-needed
 ---
@@ -30,7 +32,7 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
  			GLint pos_attrib;
  		} quad;
  		struct wlr_gles2_tex_shader tex_rgba;
-@@ -90,6 +92,12 @@
+@@ -90,6 +92,18 @@
  	// Carbonian: the colour filter (wlr_gles2_renderer_set_color_filter), column-major as GL wants it
  	float cfilter[9], cshift[3];
  	bool cfilter_dirty;
@@ -40,13 +42,37 @@ diff -ruN a/include/render/gles2.h b/include/render/gles2.h
 +	float crt2[2];   // brightness gain and the depth of the glow
 +	int crt_w, crt_h;
 +	bool crt_dirty;
++	// Carbonian: a curved screen (wlr_gles2_renderer_set_curve): the scene is drawn into a texture of the
++	// output's size, and drawn again, curved, into the output's buffer (with the CRT look in screen space)
++	float curve;
++	GLuint post_prog, post_fbo, post_tex;
++	GLint post_u_tex, post_u_crt, post_u_crt2, post_u_res, post_u_curve, post_a_pos;
++	int post_w, post_h;
  
  	struct wl_list buffers; // wlr_gles2_buffer.link
  	struct wl_list textures; // wlr_gles2_texture.link
+@@ -145,6 +159,7 @@
+ 	struct wlr_gles2_render_timer *timer;
+ 	struct wlr_drm_syncobj_timeline *signal_timeline;
+ 	uint64_t signal_point;
++	bool post;   // Carbonian: drawing into the renderer's post texture, to curve it at submit
+ };
+ 
+ bool is_gles2_pixel_format_supported(const struct wlr_gles2_renderer *renderer,
+@@ -156,6 +171,9 @@
+ 	struct wlr_drm_format_set *out);
+ 
+ GLuint gles2_buffer_get_fbo(struct wlr_gles2_buffer *buffer);
++// Carbonian: the curved screen
++bool gles2_post_begin(struct wlr_gles2_renderer *renderer, int width, int height);
++void gles2_post_draw(struct wlr_gles2_renderer *renderer, GLuint fbo, int width, int height);
+ 
+ struct wlr_gles2_renderer *gles2_get_renderer(
+ 	struct wlr_renderer *wlr_renderer);
 diff -ruN a/include/wlr/render/gles2.h b/include/wlr/render/gles2.h
 --- a/include/wlr/render/gles2.h
 +++ b/include/wlr/render/gles2.h
-@@ -40,6 +40,17 @@
+@@ -40,6 +40,26 @@
   */
  void wlr_gles2_renderer_set_color_filter(struct wlr_renderer *renderer,
  	const float *matrix, const float *shift);
@@ -61,13 +87,34 @@ diff -ruN a/include/wlr/render/gles2.h b/include/wlr/render/gles2.h
 + */
 +void wlr_gles2_renderer_set_crt(struct wlr_renderer *renderer,
 +	float scan, float period, float mask, float vignette, float boost, float glow);
++/**
++ * Carbonian: a curved screen, drawn as a tube's: the scene of each pass is drawn into a texture and then
++ * drawn again into the buffer with its edges bowed in (`strength`, 0..0.2: 0 is flat and off; 0.05 is a
++ * gentle tube), the corners left black. While it is on the CRT look (wlr_gles2_renderer_set_crt) is applied
++ * to that second drawing, in screen space, so the scanlines stay straight and crisp. It costs a texture of
++ * the output's size and one more pass over the screen; the compositor sets it only around the frames of its
++ * outputs, so its own offscreen passes are not curved, and has to damage the whole output each frame.
++ */
++void wlr_gles2_renderer_set_curve(struct wlr_renderer *renderer, float strength);
  GLuint wlr_gles2_renderer_get_buffer_fbo(struct wlr_renderer *renderer, struct wlr_buffer *buffer);
  
  struct wlr_gles2_texture_attribs {
 diff -ruN a/render/gles2/pass.c b/render/gles2/pass.c
 --- a/render/gles2/pass.c
 +++ b/render/gles2/pass.c
-@@ -244,6 +244,9 @@
+@@ -27,6 +27,11 @@
+ 
+ 	push_gles2_debug(renderer);
+ 
++	if (pass->post) {   // Carbonian: the curved screen
++		gles2_post_draw(renderer, gles2_buffer_get_fbo(pass->buffer),
++			pass->buffer->buffer->width, pass->buffer->buffer->height);
++	}
++
+ 	if (timer) {
+ 		// clear disjoint flag
+ 		GLint64 disjoint;
+@@ -244,6 +249,9 @@
  
  	glUniform1i(shader->tex, 0);
  	glUniform1f(shader->alpha, alpha);
@@ -77,17 +124,46 @@ diff -ruN a/render/gles2/pass.c b/render/gles2/pass.c
  	set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
  	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
  
+@@ -342,7 +350,11 @@
+ 		WL_OUTPUT_TRANSFORM_FLIPPED_180);
+ 
+ 	push_gles2_debug(renderer);
+-	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++	if (renderer->curve > 0 && gles2_post_begin(renderer, wlr_buffer->width, wlr_buffer->height)) {
++		pass->post = true;   // Carbonian: into the renderer's own texture (bound by now), curved at submit
++	} else {
++		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++	}
+ 
+ 	glViewport(0, 0, wlr_buffer->width, wlr_buffer->height);
+ 	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 --- a/render/gles2/renderer.c
 +++ b/render/gles2/renderer.c
-@@ -271,6 +271,41 @@
+@@ -220,6 +220,15 @@
+ 	glDeleteProgram(renderer->shaders.tex_rgba.program);
+ 	glDeleteProgram(renderer->shaders.tex_rgbx.program);
+ 	glDeleteProgram(renderer->shaders.tex_ext.program);
++	if (renderer->post_prog) {
++		glDeleteProgram(renderer->post_prog);
++	}
++	if (renderer->post_fbo) {
++		glDeleteFramebuffers(1, &renderer->post_fbo);
++	}
++	if (renderer->post_tex) {
++		glDeleteTextures(1, &renderer->post_tex);
++	}
+ 	pop_gles2_debug(renderer);
+ 
+ 	if (renderer->exts.KHR_debug) {
+@@ -271,6 +280,45 @@
  		renderer->cfilter_dirty = false;
  	}
  
 +	// Carbonian: the CRT look; it needs the size of the output it is drawn on, which changes
 +	// from one pass to the next with several screens, so a size that differs sets it again
 +	bool crt_on = renderer->crt[0] + renderer->crt[2] + renderer->crt[3] + renderer->crt2[1] > 0 ||
-+		renderer->crt2[0] != 1;
++		renderer->crt2[0] != 1 || renderer->curve > 0;
 +	if (renderer->crt_dirty || (crt_on &&
 +			(renderer->crt_w != wlr_buffer->width || renderer->crt_h != wlr_buffer->height))) {
 +		const GLuint progs[] = {renderer->shaders.quad.program, renderer->shaders.tex_rgba.program,
@@ -98,16 +174,20 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
 +			renderer->shaders.tex_rgbx.crt_res, renderer->shaders.tex_ext.crt_res};
 +		const GLint crt2s[] = {renderer->shaders.quad.crt2, renderer->shaders.tex_rgba.crt2,
 +			renderer->shaders.tex_rgbx.crt2, renderer->shaders.tex_ext.crt2};
++		// with a curved screen the scanlines, mask, vignette and gain are done in the second drawing
++		// (in screen space), so the scene's own shaders only keep the glow
++		const float scene_crt[4] = {0, renderer->crt[1], 0, 0}, scene_crt2[2] = {1, renderer->crt2[1]};
++		const bool post = renderer->curve > 0;
 +		for (size_t i = 0; i < 4; i++) {
 +			if (progs[i] == 0) {
 +				continue;
 +			}
 +			glUseProgram(progs[i]);
 +			if (crts[i] >= 0) {
-+				glUniform4fv(crts[i], 1, renderer->crt);
++				glUniform4fv(crts[i], 1, post ? scene_crt : renderer->crt);
 +			}
 +			if (crt2s[i] >= 0) {
-+				glUniform2fv(crt2s[i], 1, renderer->crt2);
++				glUniform2fv(crt2s[i], 1, post ? scene_crt2 : renderer->crt2);
 +			}
 +			if (ress[i] >= 0) {
 +				glUniform2f(ress[i], (float)wlr_buffer->width, (float)wlr_buffer->height);
@@ -122,7 +202,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	struct wlr_gles2_render_timer *timer = NULL;
  	if (options->timer) {
  		timer = gles2_get_render_timer(options->timer);
-@@ -551,6 +586,9 @@
+@@ -551,6 +599,9 @@
  	}
  	renderer->cfilter[0] = renderer->cfilter[4] = renderer->cfilter[8] = 1;   // Carbonian: no filter
  	renderer->cfilter_dirty = true;   // a new program's uniforms start at zero
@@ -132,7 +212,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	wlr_renderer_init(&renderer->wlr_renderer, &renderer_impl, WLR_BUFFER_CAP_DMABUF);
  	renderer->wlr_renderer.features.output_color_transform = false;
  
-@@ -668,6 +706,9 @@
+@@ -668,6 +719,9 @@
  	renderer->shaders.quad.color = glGetUniformLocation(prog, "color");
  	renderer->shaders.quad.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.quad.cshift = glGetUniformLocation(prog, "cshift");
@@ -142,7 +222,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	renderer->shaders.quad.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	renderer->shaders.tex_rgba.program = prog =
-@@ -681,6 +722,10 @@
+@@ -681,6 +735,10 @@
  	renderer->shaders.tex_rgba.alpha = glGetUniformLocation(prog, "alpha");
  	renderer->shaders.tex_rgba.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.tex_rgba.cshift = glGetUniformLocation(prog, "cshift");
@@ -153,7 +233,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	renderer->shaders.tex_rgba.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	renderer->shaders.tex_rgbx.program = prog =
-@@ -694,6 +739,10 @@
+@@ -694,6 +752,10 @@
  	renderer->shaders.tex_rgbx.alpha = glGetUniformLocation(prog, "alpha");
  	renderer->shaders.tex_rgbx.cfilter = glGetUniformLocation(prog, "cfilter");
  	renderer->shaders.tex_rgbx.cshift = glGetUniformLocation(prog, "cshift");
@@ -164,7 +244,7 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  	renderer->shaders.tex_rgbx.pos_attrib = glGetAttribLocation(prog, "pos");
  
  	if (renderer->exts.OES_egl_image_external) {
-@@ -708,6 +757,10 @@
+@@ -708,6 +770,10 @@
  		renderer->shaders.tex_ext.alpha = glGetUniformLocation(prog, "alpha");
  		renderer->shaders.tex_ext.cfilter = glGetUniformLocation(prog, "cfilter");
  		renderer->shaders.tex_ext.cshift = glGetUniformLocation(prog, "cshift");
@@ -175,10 +255,134 @@ diff -ruN a/render/gles2/renderer.c b/render/gles2/renderer.c
  		renderer->shaders.tex_ext.pos_attrib = glGetAttribLocation(prog, "pos");
  	}
  
-@@ -767,6 +820,29 @@
+@@ -767,6 +833,153 @@
  	}
  }
  
++void wlr_gles2_renderer_set_curve(struct wlr_renderer *wlr_renderer, float strength) {
++	struct wlr_gles2_renderer *renderer = gles2_get_renderer(wlr_renderer);
++	float v = !(strength >= 0) ? 0 : (strength > 0.2f ? 0.2f : strength);
++	if (v != renderer->curve) {
++		if ((v > 0) != (renderer->curve > 0)) {
++			renderer->crt_dirty = true;   // the scene's shaders get another set of values
++		}
++		renderer->curve = v;
++	}
++}
++
++static const char post_vert_src[] =
++	"attribute vec2 pos;\n"
++	"varying vec2 uv;\n"
++	"void main() {\n"
++	"	uv = pos * 0.5 + 0.5;\n"
++	"	gl_Position = vec4(pos, 0.0, 1.0);\n"
++	"}\n";
++
++static const char post_frag_src[] =
++	"#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
++	"precision highp float;\n"
++	"#else\n"
++	"precision mediump float;\n"
++	"#endif\n"
++	"varying vec2 uv;\n"
++	"uniform sampler2D tex;\n"
++	"uniform vec4 crt;       // scanline depth, period, mask depth, vignette depth\n"
++	"uniform vec2 crt2;      // gain\n"
++	"uniform vec2 crt_res;   // the output's size in px\n"
++	"uniform vec2 curve;     // strength\n"
++	"void main() {\n"
++	"	// a tube: each side bows in towards the corners; the middle of every edge stays on the edge\n"
++	"	vec2 c = uv * 2.0 - 1.0;\n"
++	"	vec2 s = c * (1.0 + curve.x * c.yx * c.yx);\n"
++	"	vec2 left = (1.0 - abs(s)) * crt_res * 0.5;   // px to the edge: the last one fades (no jagged bezel)\n"
++	"	vec3 col = texture2D(tex, s * 0.5 + 0.5).rgb * clamp(left.x, 0.0, 1.0) * clamp(left.y, 0.0, 1.0);\n"
++	"	float k = 1.0;\n"
++	"	if (crt.x > 0.0) {\n"
++	"		float row = mod(floor(gl_FragCoord.y), crt.y);\n"
++	"		float dark = step(crt.y - 1.0, row);\n"
++	"		dark = max(dark, 0.35 * step(crt.y - 2.0, row) * step(3.5, crt.y));\n"
++	"		k = 1.0 - crt.x * dark;\n"
++	"	}\n"
++	"	vec3 m = vec3(1.0);\n"
++	"	if (crt.z > 0.0) {\n"
++	"		float col3 = mod(floor(gl_FragCoord.x), 3.0);\n"
++	"		vec3 lit = vec3(step(col3, 0.5), step(0.5, col3) * step(col3, 1.5), step(1.5, col3));\n"
++	"		m = mix(vec3(1.0), vec3(0.55) + 0.45 * lit * 1.6, crt.z);\n"
++	"	}\n"
++	"	if (crt.w > 0.0) {\n"
++	"		vec2 d = gl_FragCoord.xy / crt_res - 0.5;\n"
++	"		k *= 1.0 - crt.w * clamp(dot(d, d) * 2.0, 0.0, 1.0);\n"
++	"	}\n"
++	"	gl_FragColor = vec4(col * m * k * crt2.x, 1.0);\n"
++	"}\n";
++
++// the texture the scene is drawn into: made (or made again) for an output's size; true when it is bound
++bool gles2_post_begin(struct wlr_gles2_renderer *renderer, int width, int height) {
++	if (renderer->post_prog == 0) {
++		renderer->post_prog = link_program(renderer, post_vert_src, post_frag_src);
++		if (renderer->post_prog == 0) {
++			renderer->curve = 0;   // it does not work here: no curve
++			return false;
++		}
++		GLuint prog = renderer->post_prog;
++		renderer->post_u_tex = glGetUniformLocation(prog, "tex");
++		renderer->post_u_crt = glGetUniformLocation(prog, "crt");
++		renderer->post_u_crt2 = glGetUniformLocation(prog, "crt2");
++		renderer->post_u_res = glGetUniformLocation(prog, "crt_res");
++		renderer->post_u_curve = glGetUniformLocation(prog, "curve");
++		renderer->post_a_pos = glGetAttribLocation(prog, "pos");
++	}
++	if (renderer->post_fbo == 0) {
++		glGenFramebuffers(1, &renderer->post_fbo);
++		glGenTextures(1, &renderer->post_tex);
++		renderer->post_w = renderer->post_h = 0;
++	}
++	glBindTexture(GL_TEXTURE_2D, renderer->post_tex);
++	if (renderer->post_w != width || renderer->post_h != height) {
++		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++		glBindFramebuffer(GL_FRAMEBUFFER, renderer->post_fbo);
++		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, renderer->post_tex, 0);
++		renderer->post_w = width;
++		renderer->post_h = height;
++	}
++	glBindTexture(GL_TEXTURE_2D, 0);
++	glBindFramebuffer(GL_FRAMEBUFFER, renderer->post_fbo);
++	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
++		wlr_log(WLR_ERROR, "the post texture is not complete: no curve");
++		renderer->curve = 0;
++		return false;
++	}
++	glClearColor(0, 0, 0, 1);
++	glClear(GL_COLOR_BUFFER_BIT);
++	return true;
++}
++
++// the second drawing: the texture, curved, with the CRT look, into the output's buffer
++void gles2_post_draw(struct wlr_gles2_renderer *renderer, GLuint fbo, int width, int height) {
++	static const GLfloat quad[8] = {-1, -1, 1, -1, -1, 1, 1, 1};
++	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++	glViewport(0, 0, width, height);
++	glDisable(GL_BLEND);
++	glUseProgram(renderer->post_prog);
++	glActiveTexture(GL_TEXTURE0);
++	glBindTexture(GL_TEXTURE_2D, renderer->post_tex);
++	glUniform1i(renderer->post_u_tex, 0);
++	glUniform4fv(renderer->post_u_crt, 1, renderer->crt);
++	glUniform2fv(renderer->post_u_crt2, 1, renderer->crt2);
++	glUniform2f(renderer->post_u_res, (float)width, (float)height);
++	glUniform2f(renderer->post_u_curve, renderer->curve, 0);
++	glEnableVertexAttribArray(renderer->post_a_pos);
++	glVertexAttribPointer(renderer->post_a_pos, 2, GL_FLOAT, GL_FALSE, 0, quad);
++	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++	glDisableVertexAttribArray(renderer->post_a_pos);
++	glBindTexture(GL_TEXTURE_2D, 0);
++	glUseProgram(0);
++}
++
 +void wlr_gles2_renderer_set_crt(struct wlr_renderer *wlr_renderer,
 +		float scan, float period, float mask, float vignette, float boost, float glow) {
 +	struct wlr_gles2_renderer *renderer = gles2_get_renderer(wlr_renderer);

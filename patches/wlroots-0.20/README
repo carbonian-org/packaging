@@ -6,7 +6,7 @@ carbonian-color-filter.patch   a colour filter in the GLES2 renderer (grey, e-in
                                wlroots (the filter then answers "unavailable").
 
 carbonian-crt.patch            a CRT look in the same shaders (scanlines, colour mask, vignette):
-                               wlr_gles2_renderer_set_crt(). Applies after the colour filter patch.
+                               wlr_gles2_renderer_set_crt(), set_curve(). Applies after the colour filter patch.
                                carbonian-shell finds it with dlsym too (carbonian-ctl style).
 
 Add both to debian/patches/series (the colour filter first) of the 0.20.2-1 source (quilt), bump the version
