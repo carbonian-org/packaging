@@ -1,0 +1,42 @@
+Description: The rain takes the palette's accent
+ cmatrix is green unless told otherwise (-C), and the terminal's green is a palette's
+ green, not its accent, so the rain did not look like the rest of a themed screen.
+ The default colour is now ANSI magenta, which every Carbonian palette makes its
+ accent (blue in Ocean, amber in Amber, jade in Forest...), and -C accepts the word
+ "accent" for it. -C green and the other names are unchanged. It follows the palette
+ when it changes (the colours live in the terminal), with no setting.
+Author: Carbonian <carbonian@localhost>
+Forwarded: no
+Last-Update: 2026-10-24
+---
+diff -ruN a/cmatrix.c b/cmatrix.c
+--- a/cmatrix.c
++++ b/cmatrix.c
+@@ -142,7 +142,7 @@
+     printf(" -x: X window mode, use if your xterm is using mtx.pcf\n");
+     printf(" -V: Print version information and exit\n");
+     printf(" -u delay (0 - 10, default 4): Screen update delay\n");
+-    printf(" -C [color]: Use this color for matrix (default green)\n");
++    printf(" -C [color]: Use this color for matrix (default accent)\n");
+     printf(" -r: rainbow mode\n");
+     printf(" -m: lambda mode\n");
+ }
+@@ -280,7 +280,8 @@
+     int random = 0;
+     int update = 4;
+     int highnum = 0;
+-    int mcolor = COLOR_GREEN;
++    /* Carbonian: the rain takes the palette's accent: ANSI magenta in every Carbonian palette */
++    int mcolor = COLOR_MAGENTA;
+     int rainbow = 0;
+     int lambda = 0;
+     int randnum = 0;
+@@ -322,7 +323,7 @@
+                 mcolor = COLOR_YELLOW;
+             } else if (!strcasecmp(optarg, "cyan")) {
+                 mcolor = COLOR_CYAN;
+-            } else if (!strcasecmp(optarg, "magenta")) {
++            } else if (!strcasecmp(optarg, "magenta") || !strcasecmp(optarg, "accent")) {
+                 mcolor = COLOR_MAGENTA;
+             } else if (!strcasecmp(optarg, "black")) {
+                 mcolor = COLOR_BLACK;

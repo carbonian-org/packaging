@@ -1,0 +1,51 @@
+cmatrix (Debian 2.0-6): the Carbonian build. Three quilt patches, appended after Debian's own by
+carbonian/factory/apply-patches.sh (alphabetical order, so keep the names: ncursesw < palette < settings).
+
+  carbonian-ncursesw.patch   configure.ac links libncursesw. With plain libncurses UTF-8 comes out as "M-b"
+                             (Debian's own -m lambda mode too); libncurses-dev already ships libncursesw.
+  carbonian-palette.patch    the default colour is ANSI magenta (every palette's accent), and -C accepts "accent".
+  carbonian-settings.patch   /etc/carbonian/cmatrix.conf, then ~/.config/carbonian/cmatrix.conf (the user's wins;
+                             the command line wins over both): speed, characters, custom-characters, color, bold,
+                             lambda. Character sets: ascii binary hex dna katakana braille blocks runes greek
+                             cyrillic hebrew arabic devanagari mix custom. -c, -l, -x keep their own characters;
+                             a bad line or value is ignored; "color ansi N" needs 16 colours (else the accent).
+                             The default file and the quick settings' schema are in carbonian-theme
+                             (etc/carbonian/cmatrix.conf, usr/share/carbonian/tweaks/70-cmatrix.json).
+
+REVISION is 2 (the first palette-only patch was published as +carbonian1). Bump it when a patch changes.
+The patches touch cmatrix.c and configure.ac only, never debian/ or the man page (Debian's patch edits it).
+A patch that stops applying after a Debian update fails the factory's dpkg-source -b: fix the context.
+Values drawn from a set are CARBONIAN_BASE (100) + index: cmatrix itself uses 0, 1, -1 and ' ' (32).
+
+Test (nothing on the desktop: a private tmux server; needs libncurses-dev, kbd, console-setup-linux):
+
+  d=$(mktemp -d); cd $d
+  dpkg-source -x /path/to/cmatrix_2.0-6.dsc src          # + cmatrix_2.0.orig.tar.gz next to it
+  for p in /path/to/this/dir/*.patch; do cp $p src/debian/patches/; basename $p >> src/debian/patches/series; done
+  (cd src && dpkg-source --before-build . && dpkg-buildpackage -b -uc -us)   # or: dpkg-source -b src
+  # run it: CMATRIX_CONF=FILE reads only that file; -u 1 is fast. tmux sets TERM itself, so TERM goes in the command.
+  run() { conf=$1; shift; printf '%b' "$conf" > $d/c
+          tmux -u -L cmx new-session -d -x 100 -y 30 -e CMATRIX_CONF=$d/c -e LC_ALL=C.utf8 "env TERM=${TERMV:-xterm-256color} $d/src/cmatrix $* ; sleep 5"
+          sleep 2; tmux -L cmx capture-pane -p -e; tmux -L cmx kill-server; }
+  run 'characters hebrew\n' -u 1 | head -5               # Hebrew letters
+  run 'color accent\n' -u 1 | grep -o $'\e\\[3[0-9]m' | sort | uniq -c   # accent: 35 (the head of a column: 37)
+  run 'color ansi 13\n' -u 1 | grep -c $'\e\\[95m'        # bright magenta; TERMV=ansi gives 35 (fallback)
+  run 'color green\n' -C red -u 1 | grep -c $'\e\\[31m'   # the command line wins
+  # -s ends on a key: run "cmatrix -s; echo AFTER", send-keys x, AFTER appears.
+  # Only the -L cmx server is touched: never the default one.
+
+Licence
+
+cmatrix is GPL-3+ (Copyright 1999-2017 Chris Allegretta, 2017- Abishek V Ashok; debian/ by its maintainers).
+The patches modify it, so they are under the same licence, GPL-3+; they are Carbonian's additions to that work
+and carry no other terms. No copyright or licence notice of the source is changed (the patches touch neither the
+file headers nor debian/copyright). The Debian package's /usr/share/doc/cmatrix/copyright is installed as it is.
+
+The corresponding source of the binary is the source package the factory publishes in the archive next to it:
+cmatrix_2.0-6+carbonian2.dsc, cmatrix_2.0.orig.tar.gz (Debian's, untouched) and cmatrix_2.0-6+carbonian2.debian.tar.xz
+(Debian's debian/ plus these patches in debian/patches/, and the changelog entry that names them). Whoever gets the
+binary (a machine on the archive, an ISO) is owed that source on the terms of GPLv3 section 6: with the binary, or
+a written offer, or, for a network copy, access to the same place (6(d)); for an ISO, the source of what is on it or
+the offer, in the form the distribution decision takes (carbonian/docs/distribution.md, "Corresponding source").
+Not verified: that the archive keeps the .orig tarball next to each patched .dsc for every architecture, and the legal
+wording of an ISO's offer; this is the GPL's text, not advice.

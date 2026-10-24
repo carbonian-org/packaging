@@ -1,0 +1,32 @@
+Description: Link the wide-character ncurses
+ The plain libncurses cannot draw multibyte characters: the UTF-8 bytes of the
+ lambda mode (-m) and of the character sets of cmatrix.conf come out as "M-b".
+ configure now looks for libncursesw first; if it is missing it falls back to the
+ same list as before (curses, termcap, tinfo). The code already calls addstr() with
+ UTF-8 and setlocale(), so nothing else changes. Same build dependency: libncurses-dev
+ ships libncursesw.
+Author: Carbonian <carbonian@localhost>
+Forwarded: no
+Last-Update: 2026-10-24
+---
+diff -ruN a/configure.ac b/configure.ac
+--- a/configure.ac
++++ b/configure.ac
+@@ -12,7 +12,7 @@
+ 
+ dnl Checks for libraries.
+ dnl Replace `main' with a function in -lncurses:
+-AC_CHECK_LIB(ncurses, main)
++AC_CHECK_LIB(ncursesw, main)
+ 
+ dnl Checks for header files.
+ AC_HEADER_STDC
+@@ -26,7 +26,7 @@
+ AC_CHECK_HEADERS(curses.h ncurses.h)
+ 
+ CURSES_LIB_NAME=""
+-AC_CHECK_LIB(ncurses, tgetent, CURSES_LIB="-lncurses" CURSES_LIB_NAME=ncurses)
++AC_CHECK_LIB(ncursesw, tgetent, CURSES_LIB="-lncursesw" CURSES_LIB_NAME=ncursesw)
+ 
+ if eval "test x$CURSES_LIB_NAME = x"
+ then

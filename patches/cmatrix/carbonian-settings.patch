@@ -1,0 +1,297 @@
+Description: cmatrix.conf: speed, colour, bold, lambda and the characters of the rain
+ Reads /etc/carbonian/cmatrix.conf and then ~/.config/carbonian/cmatrix.conf (the
+ user's wins; one "key value" per line; the Carbonian configuration convention). Keys:
+ speed (-u); characters: ascii binary hex dna katakana braille blocks runes greek
+ cyrillic hebrew arabic devanagari mix (the film's mixture of scripts) custom;
+ custom-characters; color (accent green red blue white yellow cyan black, or "ansi N"
+ for the terminal's colour 0..15); bold (off some all); lambda (yes no). The options
+ on the command line win over the files, -c, -l and -x keep their own characters, and
+ a bad line or value is ignored. The man page is not touched.
+Author: Carbonian <carbonian@localhost>
+Forwarded: no
+Last-Update: 2026-10-24
+---
+diff -ruN a/cmatrix.c b/cmatrix.c
+--- a/cmatrix.c
++++ b/cmatrix.c
+@@ -73,6 +73,218 @@
+ int *updates = NULL; /* What does this do again? */
+ volatile sig_atomic_t signal_status = 0; /* Indicates a caught signal */
+ 
++/* Carbonian: the settings of /etc/carbonian/cmatrix.conf and ~/.config/carbonian/cmatrix.conf (the user's
++ * wins; "key value" per line; the command line wins over both) and what the rain is made of */
++#define CARBONIAN_PAIR 8      /* the colour pair of "color ansi N" (0..7 are the named colours) */
++#define CARBONIAN_BASE 100    /* values of a set: BASE + index; 0, 1, -1 and ' ' mean something else */
++static char **charset = NULL; /* the characters of the rain, UTF-8, when not the default ASCII */
++static int ncharset = 0;
++static int charset_on = 0;    /* put_val() draws from the set (not with -c, -l or -x) */
++static int carbonian_ansi = -1; /* "color ansi N": the terminal's colour N (0..15) */
++
++static void charset_add(unsigned int cp) {
++    char b[5] = { 0 }, *u, **n;
++    if (cp < 0x80) {
++        b[0] = (char) cp;
++    } else if (cp < 0x800) {
++        b[0] = (char) (0xC0 | (cp >> 6)); b[1] = (char) (0x80 | (cp & 0x3F));
++    } else if (cp < 0x10000) {
++        b[0] = (char) (0xE0 | (cp >> 12)); b[1] = (char) (0x80 | ((cp >> 6) & 0x3F)); b[2] = (char) (0x80 | (cp & 0x3F));
++    } else {
++        b[0] = (char) (0xF0 | (cp >> 18)); b[1] = (char) (0x80 | ((cp >> 12) & 0x3F));
++        b[2] = (char) (0x80 | ((cp >> 6) & 0x3F)); b[3] = (char) (0x80 | (cp & 0x3F));
++    }
++    u = strdup(b);
++    n = realloc(charset, sizeof(char *) * (ncharset + 1));
++    if (n != NULL) {
++        charset = n;           /* realloc kept the old block when it failed: nothing is lost */
++    }
++    if (u == NULL || n == NULL) {
++        free(u);
++        return;
++    }
++    charset[ncharset++] = u;
++}
++
++static void charset_range(unsigned int from, unsigned int to) {
++    for (unsigned int c = from; c <= to; c++) {
++        charset_add(c);
++    }
++}
++
++/* the characters of a UTF-8 string, one entry each (at most 256); a bad sequence is skipped */
++static void charset_from(const char *str) {
++    const unsigned char *p = (const unsigned char *) str;
++    while (*p && ncharset < 256) {
++        unsigned int cp, len, i;
++        if (*p < 0x80) { cp = *p; len = 1; }
++        else if ((*p & 0xE0) == 0xC0) { cp = *p & 0x1F; len = 2; }
++        else if ((*p & 0xF0) == 0xE0) { cp = *p & 0x0F; len = 3; }
++        else if ((*p & 0xF8) == 0xF0) { cp = *p & 0x07; len = 4; }
++        else { p++; continue; }
++        for (i = 1; i < len; i++) {
++            if ((p[i] & 0xC0) != 0x80) { break; }   /* also stops at the terminating NUL */
++            cp = (cp << 6) | (p[i] & 0x3F);
++        }
++        if (i < len || (len > 1 && cp < (len == 2 ? 0x80u : len == 3 ? 0x800u : 0x10000u))
++            || cp > 0x10FFFF || (cp >= 0xD800 && cp < 0xE000)) {
++            p++;
++            continue;
++        }
++        if (cp > 0x20 && cp != 0x7F) {   /* no spaces or controls: a blank is how the rain ends */
++            charset_add(cp);
++        }
++        p += len;
++    }
++}
++
++static void charset_named(const char *name, const char *custom) {
++    if (!strcasecmp(name, "binary")) {
++        charset_from("01");
++    } else if (!strcasecmp(name, "hex")) {
++        charset_from("0123456789ABCDEF");
++    } else if (!strcasecmp(name, "dna")) {
++        charset_from("ACGT");
++    } else if (MB_CUR_MAX == 1) {
++        return;   /* the others are not ASCII: they need a UTF-8 locale */
++    } else if (!strcasecmp(name, "katakana")) {
++        charset_range(0xFF66, 0xFF9D);   /* half-width: one cell wide; needs a font that has them */
++    } else if (!strcasecmp(name, "braille")) {
++        charset_range(0x2801, 0x28FF);
++    } else if (!strcasecmp(name, "blocks")) {
++        charset_from("\xe2\x96\x80\xe2\x96\x84\xe2\x96\x88\xe2\x96\x8c\xe2\x96\x90\xe2\x96\x91\xe2\x96\x92\xe2\x96\x93");
++    } else if (!strcasecmp(name, "runes")) {
++        charset_range(0x16A0, 0x16EA);
++    } else if (!strcasecmp(name, "greek")) {
++        charset_range(0x3B1, 0x3C9);
++    } else if (!strcasecmp(name, "cyrillic")) {
++        charset_range(0x410, 0x44F);
++    } else if (!strcasecmp(name, "hebrew")) {
++        charset_range(0x5D0, 0x5EA);
++    } else if (!strcasecmp(name, "arabic")) {
++        charset_range(0x621, 0x63A);
++        charset_range(0x641, 0x64A);
++    } else if (!strcasecmp(name, "devanagari")) {
++        charset_range(0x905, 0x939);   /* letters only: the marks that combine would not stand in a cell */
++    } else if (!strcasecmp(name, "mix")) {   /* the film's: katakana and digits among the world's scripts */
++        charset_range(0xFF66, 0xFF9D);
++        charset_range('0', '9');
++        charset_range(0x3B1, 0x3C9);
++        charset_range(0x410, 0x44F);
++        charset_range(0x5D0, 0x5EA);
++        charset_range(0x621, 0x63A);
++        charset_range(0x905, 0x939);
++    } else if (!strcasecmp(name, "custom") && custom != NULL && MB_CUR_MAX > 1) {
++        charset_from(custom);
++    }   /* ascii, and anything else: the default */
++}
++
++struct carbonian_cfg {
++    int update, bold, mcolor, lambda;
++    char chars[400], custom[400];
++};
++
++static void carbonian_conf_file(const char *path, struct carbonian_cfg *c) {
++    FILE *f = fopen(path, "r");
++    char line[512];
++    if (f == NULL) {
++        return;
++    }
++    while (fgets(line, sizeof line, f)) {
++        char key[64], val[400];
++        char *p = line, *e;
++        while (*p == ' ' || *p == '\t') {
++            p++;
++        }
++        if (*p == '#' || sscanf(p, "%63s %399[^\n]", key, val) != 2) {
++            continue;
++        }
++        for (e = val + strlen(val); e > val && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'); e--) {
++            e[-1] = 0;   /* a bad value below is ignored, never fatal */
++        }
++        if (!strcmp(key, "speed")) {
++            char *end;
++            long v = strtol(val, &end, 10);
++            if (end != val && *end == 0 && v >= 0 && v <= 10) {
++                c->update = (int) v;
++            }
++        } else if (!strcmp(key, "characters")) {
++            snprintf(c->chars, sizeof c->chars, "%s", val);
++        } else if (!strcmp(key, "custom-characters")) {
++            snprintf(c->custom, sizeof c->custom, "%s", val);
++        } else if (!strcmp(key, "bold")) {
++            if (!strcmp(val, "all")) c->bold = 2;
++            else if (!strcmp(val, "some")) c->bold = 1;
++            else if (!strcmp(val, "off")) c->bold = 0;
++        } else if (!strcmp(key, "lambda")) {
++            if (!strcmp(val, "yes")) c->lambda = 1;
++            else if (!strcmp(val, "no")) c->lambda = 0;
++        } else if (!strcmp(key, "color")) {
++            char *end;
++            long n;
++            if (!strncmp(val, "ansi ", 5) && (n = strtol(val + 5, &end, 10), *end == 0 && n >= 0 && n <= 15)) {
++                carbonian_ansi = (int) n;
++                c->mcolor = CARBONIAN_PAIR;
++                continue;
++            }
++            carbonian_ansi = -1;
++            if (!strcasecmp(val, "green")) c->mcolor = COLOR_GREEN;
++            else if (!strcasecmp(val, "red")) c->mcolor = COLOR_RED;
++            else if (!strcasecmp(val, "blue")) c->mcolor = COLOR_BLUE;
++            else if (!strcasecmp(val, "white")) c->mcolor = COLOR_WHITE;
++            else if (!strcasecmp(val, "yellow")) c->mcolor = COLOR_YELLOW;
++            else if (!strcasecmp(val, "cyan")) c->mcolor = COLOR_CYAN;
++            else if (!strcasecmp(val, "black")) c->mcolor = COLOR_BLACK;
++            else if (!strcasecmp(val, "accent") || !strcasecmp(val, "magenta")) c->mcolor = COLOR_MAGENTA;
++        }
++    }
++    fclose(f);
++}
++
++/* the system file, then the user's; CMATRIX_CONF=file reads only that one (for tests) */
++static void carbonian_conf(int *update, int *bold, int *mcolor, int *lambda) {
++    struct carbonian_cfg c = { *update, *bold, *mcolor, *lambda, "ascii", "" };
++    const char *only = getenv("CMATRIX_CONF");
++    const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
++    char user[512] = "";
++    if (only != NULL && only[0]) {
++        carbonian_conf_file(only, &c);
++    } else {
++        carbonian_conf_file("/etc/carbonian/cmatrix.conf", &c);
++        if (xdg != NULL && xdg[0]) {
++            snprintf(user, sizeof user, "%s/carbonian/cmatrix.conf", xdg);
++        } else if (home != NULL) {
++            snprintf(user, sizeof user, "%s/.config/carbonian/cmatrix.conf", home);
++        }
++        if (user[0]) {
++            carbonian_conf_file(user, &c);
++        }
++    }
++    *update = c.update; *bold = c.bold; *mcolor = c.mcolor; *lambda = c.lambda;
++    charset_named(c.chars, c.custom);
++}
++
++/* "color ansi N" is a pair of its own; without 16 colours it falls back to the accent */
++static void carbonian_pair(int *mcolor, int bg) {
++    if (*mcolor != CARBONIAN_PAIR) {
++        return;
++    }
++    if (carbonian_ansi >= 0 && COLORS > carbonian_ansi && COLOR_PAIRS > CARBONIAN_PAIR) {
++        init_pair(CARBONIAN_PAIR, carbonian_ansi, bg);
++    } else {
++        *mcolor = COLOR_MAGENTA;
++    }
++}
++
++/* one cell of the rain: a character of the set, or what ncurses does with a code */
++static void put_val(int v) {
++    if (charset_on && v >= CARBONIAN_BASE && v < CARBONIAN_BASE + ncharset) {
++        addstr(charset[v - CARBONIAN_BASE]);
++    } else {
++        addch(v);
++    }
++}
++
+ int va_system(char *str, ...) {
+ 
+     va_list ap;
+@@ -145,6 +357,8 @@
+     printf(" -C [color]: Use this color for matrix (default accent)\n");
+     printf(" -r: rainbow mode\n");
+     printf(" -m: lambda mode\n");
++    printf(" Carbonian: -C accent; cmatrix.conf (/etc/carbonian, ~/.config/carbonian): speed, characters,\n"
++           "  custom-characters, color, bold, lambda; the options above win over it\n");
+ }
+ 
+ void version(void) {
+@@ -293,6 +507,7 @@
+     setlocale(LC_ALL, "");
+ 
+     /* Many thanks to morph- (morph@jmss.com) for this getopt patch */
++    carbonian_conf(&update, &bold, &mcolor, &lambda);   /* the options below win */
+     opterr = 0;
+     while ((optchr = getopt(argc, argv, "abBcfhlLnrosmxVu:C:")) != EOF) {
+         switch (optchr) {
+@@ -420,6 +635,7 @@
+             init_pair(COLOR_MAGENTA, COLOR_MAGENTA, -1);
+             init_pair(COLOR_BLUE, COLOR_BLUE, -1);
+             init_pair(COLOR_YELLOW, COLOR_YELLOW, -1);
++            carbonian_pair(&mcolor, -1);
+         } else {
+ #else
+         { /* Hack to deal the after effects of else in HAVE_USE_DEFAULT_COLOURS*/
+@@ -432,6 +648,7 @@
+             init_pair(COLOR_MAGENTA, COLOR_MAGENTA, COLOR_BLACK);
+             init_pair(COLOR_BLUE, COLOR_BLUE, COLOR_BLACK);
+             init_pair(COLOR_YELLOW, COLOR_YELLOW, COLOR_BLACK);
++            carbonian_pair(&mcolor, COLOR_BLACK);
+         }
+     }
+ 
+@@ -443,6 +660,10 @@
+     } else if (console || xwindow) {
+         randmin = 166;
+         highnum = 217;
++    } else if (ncharset > 0) {   /* Carbonian: a set of ours, see put_val() */
++        randmin = CARBONIAN_BASE;
++        highnum = CARBONIAN_BASE + ncharset;
++        charset_on = 1;
+     } else {
+         randmin = 33;
+         highnum = 123;
+@@ -683,7 +904,7 @@
+                             addch('&');
+                         }
+                     } else {
+-                        addch(matrix[i][j].val);
++                        put_val(matrix[i][j].val);
+                     }
+ 
+                     attroff(COLOR_PAIR(COLOR_WHITE));
+@@ -740,7 +961,7 @@
+                         } else if (lambda && matrix[i][j].val != ' ') {
+                             addstr("λ");
+                         } else {
+-                            addch(matrix[i][j].val);
++                            put_val(matrix[i][j].val);
+                         }
+                         if (bold == 2 ||
+                             (bold == 1 && matrix[i][j].val % 2 == 0)) {
