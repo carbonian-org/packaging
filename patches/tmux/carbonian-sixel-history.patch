@@ -1,0 +1,313 @@
+diff --git a/grid.c b/grid.c
+index 424f5be..9f95290 100644
+--- a/grid.c
++++ b/grid.c
+@@ -504,6 +504,7 @@ grid_scroll_history(struct grid *gd, u_int bg)
+ 	grid_empty_line(gd, yy, bg);
+ 
+ 	gd->hscrolled++;
++	gd->hserial++;
+ 	grid_compact_line(&gd->linedata[gd->hsize]);
+ 	grid_line_set_time(&gd->linedata[gd->hsize]);
+ 	gd->hsize++;
+diff --git a/image.c b/image.c
+index 5613cf9..3359de0 100644
+--- a/image.c
++++ b/image.c
+@@ -50,6 +50,66 @@ image_log(struct image *im, const char* from, const char* fmt, ...)
+ 	    im->px, im->py, s);
+ }
+ 
++static u_int		hist_count;
++#define MAX_HIST_COUNT 16
++
++static void
++image_free_hist(struct image *im)
++{
++	TAILQ_REMOVE(im->list, im, entry);
++	sixel_free(im->data);
++	free(im);
++	hist_count--;
++}
++
++void
++image_free_hist_all(struct screen *s)
++{
++	struct image	*im, *im1;
++
++	TAILQ_FOREACH_SAFE(im, &s->hist_images, entry, im1)
++		image_free_hist(im);
++}
++
++/* Forget the pictures whose lines have left the history. */
++void
++image_prune_hist(struct screen *s)
++{
++	struct image	*im, *im1;
++	u_int		 oldest = s->grid->hserial - s->grid->hsize;
++
++	TAILQ_FOREACH_SAFE(im, &s->hist_images, entry, im1) {
++		if (im->hy + im->sy <= oldest)
++			image_free_hist(im);
++	}
++}
++
++/*
++ * Keep a whole copy of a picture that is about to scroll off the top, so the
++ * copy mode can show it in the history. Once per picture.
++ */
++static void
++image_keep(struct screen *s, struct image *im)
++{
++	struct image	*h;
++
++	if (im->kept || s->rupper != 0 || (~s->grid->flags & GRID_HISTORY) ||
++	    s->grid->hlimit == 0)
++		return;
++	im->kept = 1;
++	h = xcalloc(1, sizeof *h);
++	h->s = s;
++	h->data = sixel_scale(im->data, 0, 0, 0, 0, im->sx, im->sy, 1);
++	h->px = im->px;
++	h->sx = im->sx;
++	h->sy = im->sy;
++	h->hy = s->grid->hserial + im->py;
++	h->list = &s->hist_images;
++	TAILQ_INSERT_TAIL(&s->hist_images, h, entry);
++	if (++hist_count > MAX_HIST_COUNT)
++		image_free_hist(TAILQ_FIRST(&s->hist_images));
++}
++
+ static void
+ image_free(struct image *im)
+ {
+@@ -196,6 +256,8 @@ image_scroll_up(struct screen *s, u_int lines)
+ 	struct sixel_image	*new;
+ 
+ 	TAILQ_FOREACH_SAFE(im, &s->images, entry, im1) {
++		if (im->py < lines)
++			image_keep(s, im);
+ 		if (im->py >= lines) {
+ 			image_log(im, __func__, "1, lines=%u", lines);
+ 			im->py -= lines;
+diff --git a/screen.c b/screen.c
+index f9ca89a..1b78913 100644
+--- a/screen.c
++++ b/screen.c
+@@ -96,6 +96,7 @@ screen_init(struct screen *s, u_int sx, u_int sy, u_int hlimit)
+ #ifdef ENABLE_SIXEL
+ 	TAILQ_INIT(&s->images);
+ 	TAILQ_INIT(&s->saved_images);
++	TAILQ_INIT(&s->hist_images);
+ #endif
+ 
+ 	s->write_list = NULL;
+@@ -183,6 +184,7 @@ screen_free(struct screen *s)
+ 	TAILQ_CONCAT(&s->images, &s->saved_images, entry);
+ 	TAILQ_FOREACH(im, &s->images, entry)
+ 		im->list = &s->images;
++	image_free_hist_all(s);
+ 	image_free_all(s);
+ #endif
+ }
+@@ -378,6 +380,7 @@ screen_resize_cursor(struct screen *s, u_int sx, u_int sy, int reflow,
+ 		screen_resize_y(s, sy, eat_empty, &cy);
+ 
+ #ifdef ENABLE_SIXEL
++	image_free_hist_all(s);
+ 	image_free_all(s);
+ #endif
+ 
+diff --git a/tmux.h b/tmux.h
+index b53dae8..510deb9 100644
+--- a/tmux.h
++++ b/tmux.h
+@@ -926,6 +926,7 @@ struct grid {
+ 	u_int			 sy;
+ 
+ 	u_int			 hscrolled;
++	u_int			 hserial; /* lines ever scrolled into history: never reduced by trimming */
+ 	u_int			 hsize;
+ 	u_int			 hlimit;
+ 
+@@ -1036,6 +1037,8 @@ struct image {
+ 	u_int			 py;
+ 	u_int			 sx;
+ 	u_int			 sy;
++	u_int			 hy;	/* history image: serial of its top line */
++	int			 kept;	/* a whole copy is in hist_images */
+ 
+ 	struct images		*list;
+ 	TAILQ_ENTRY (image)	 entry;
+@@ -1104,6 +1107,7 @@ struct screen {
+ #ifdef ENABLE_SIXEL
+ 	struct images			 images;
+ 	struct images			 saved_images;
++	struct images			 hist_images; /* pictures that scrolled into the history */
+ #endif
+ 
+ 	struct screen_write_cline	*write_list;
+@@ -4008,6 +4012,7 @@ extern const struct window_mode window_client_mode;
+ 
+ /* window-copy.c */
+ extern const struct window_mode window_copy_mode;
++int		 window_copy_images_view(struct window_pane *, u_int *, u_int *);
+ extern const struct window_mode window_view_mode;
+ void printflike(3, 4) window_copy_add(struct window_pane *, int, const char *,
+ 		     ...);
+@@ -4249,6 +4254,8 @@ struct image	*image_store(struct screen *, struct sixel_image *);
+ int		 image_check_line(struct screen *, u_int, u_int);
+ int		 image_check_area(struct screen *, u_int, u_int, u_int, u_int);
+ int		 image_scroll_up(struct screen *, u_int);
++void		 image_free_hist_all(struct screen *);
++void		 image_prune_hist(struct screen *);
+ 
+ /* image-sixel.c */
+ #define SIXEL_COLOUR_REGISTERS 1024
+diff --git a/tty.c b/tty.c
+index c630e8c..9f4e31b 100644
+--- a/tty.c
++++ b/tty.c
+@@ -1567,32 +1567,82 @@ tty_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+ 	return (1);
+ }
+ 
+-void
+-tty_draw_images(struct client *c, struct window_pane *wp)
++/*
++ * Draw one picture of a pane at row `row` (which may be above the top or past the bottom of the pane: the
++ * rows that fall outside are cropped away). `crop` pictures are not the stored ones.
++ */
++static void
++tty_draw_image_at(struct client *c, struct window_pane *wp, struct screen *s,
++    struct image *im, long row)
+ {
+-	struct image	*im;
+ 	struct tty_ctx	 ttyctx;
++	struct image	 tmp;
++	u_int		 top = 0, vis = im->sy;
++	int		 cropped = 0;
+ 
+-	TAILQ_FOREACH(im, &wp->screen->images, entry) {
+-		memset(&ttyctx, 0, sizeof ttyctx);
++	if (row >= (long)wp->sy || row + (long)im->sy <= 0)
++		return;
++	if (row < 0) {
++		top = (u_int)-row;
++		vis -= top;
++		row = 0;
++	}
++	if (row + (long)vis > (long)wp->sy)
++		vis = wp->sy - (u_int)row;
+ 
+-		/* Set the client independent properties. */
+-		ttyctx.ocx = im->px;
+-		ttyctx.ocy = im->py;
++	tmp = *im;
++	if (top != 0 || vis != im->sy) {
++		tmp.data = sixel_scale(im->data, 0, 0, 0, top, im->sx, vis, 1);
++		if (tmp.data == NULL)
++			return;
++		sixel_size_in_cells(tmp.data, &tmp.sx, &tmp.sy);
++		cropped = 1;
++	}
+ 
+-		ttyctx.orlower = wp->screen->rlower;
+-		ttyctx.orupper = wp->screen->rupper;
++	memset(&ttyctx, 0, sizeof ttyctx);
++	ttyctx.ocx = im->px;
++	ttyctx.ocy = (u_int)row;
++	ttyctx.orlower = s->rlower;
++	ttyctx.orupper = s->rupper;
++	ttyctx.xoff = ttyctx.rxoff = wp->xoff;
++	ttyctx.sx = wp->sx;
++	ttyctx.sy = wp->sy;
++	ttyctx.image = &tmp;
++	ttyctx.arg = wp;
++	ttyctx.set_client_cb = tty_set_client_cb;
++	ttyctx.flags |= TTY_CTX_INVISIBLE_PANES;
++	tty_write_one(tty_cmd_sixelimage, c, &ttyctx);
+ 
+-		ttyctx.xoff = ttyctx.rxoff = wp->xoff;
+-		ttyctx.sx = wp->sx;
+-		ttyctx.sy = wp->sy;
++	if (cropped)
++		sixel_free(tmp.data);
++}
+ 
+-		ttyctx.image = im;
+-		ttyctx.arg = wp;
+-		ttyctx.set_client_cb = tty_set_client_cb;
+-		ttyctx.flags |= TTY_CTX_INVISIBLE_PANES;
+-		tty_write_one(tty_cmd_sixelimage, c, &ttyctx);
++void
++tty_draw_images(struct client *c, struct window_pane *wp)
++{
++	struct image	*im;
++	struct screen	*s = &wp->base;
++	u_int		 oy, bh;
++
++	/*
++	 * In the copy mode of the pane the pictures follow the text: the ones
++	 * on the screen and the ones that scrolled into the history are drawn
++	 * at the rows the history lines have in the view.
++	 */
++	if (window_copy_images_view(wp, &oy, &bh)) {
++			image_prune_hist(s);
++		TAILQ_FOREACH(im, &s->images, entry)
++			tty_draw_image_at(c, wp, s, im, (long)im->py + (long)oy);
++		TAILQ_FOREACH(im, &s->hist_images, entry) {
++			/* the history line index of the picture's top, as the copy mode counts it */
++			long idx = (long)im->hy - ((long)s->grid->hserial - (long)s->grid->hsize);
++			tty_draw_image_at(c, wp, s, im, idx - ((long)bh - (long)oy));
++		}
++		return;
+ 	}
++
++	TAILQ_FOREACH(im, &wp->screen->images, entry)
++		tty_draw_image_at(c, wp, wp->screen, im, (long)im->py);
+ }
+ #endif
+ 
+diff --git a/window-copy.c b/window-copy.c
+index 25b3a71..f04a7cd 100644
+--- a/window-copy.c
++++ b/window-copy.c
+@@ -5540,6 +5540,13 @@ window_copy_redraw_lines(struct window_mode_entry *wme, u_int py, u_int ny)
+ 	struct screen_write_ctx 	 ctx;
+ 	u_int				 i;
+ 
++#ifdef ENABLE_SIXEL
++	/* pictures follow the view: a plain redraw of the lines does not draw them */
++	if (!data->viewmode && (!TAILQ_EMPTY(&wp->base.images) ||
++	    !TAILQ_EMPTY(&wp->base.hist_images)))
++		wp->flags |= PANE_REDRAW;
++#endif
++
+ 	if (window_copy_line_number_width(wme) != 0) {
+ 		screen_write_start(&ctx, &data->screen);
+ 		for (i = py; i < py + ny; i++)
+@@ -7298,3 +7305,23 @@ window_copy_acquire_cursor_down(struct window_mode_entry *wme, u_int hsize,
+ 	if (window_copy_update_selection(wme, 1, no_reset))
+ 		window_copy_redraw_lines(wme, oldy, nd);
+ }
++
++/*
++ * For the pictures: when the pane is in the copy mode of its own text, the number of lines the view is
++ * scrolled up (oy) and the size of the history it shows (bh); 0 otherwise.
++ */
++int
++window_copy_images_view(struct window_pane *wp, u_int *oy, u_int *bh)
++{
++	struct window_mode_entry	*wme = TAILQ_FIRST(&wp->modes);
++	struct window_copy_mode_data	*data;
++
++	if (wme == NULL || wme->mode != &window_copy_mode)
++		return (0);
++	data = wme->data;
++	if (data == NULL || data->viewmode || data->backing == NULL)
++		return (0);
++	*oy = data->oy;
++	*bh = data->backing->grid->hsize;
++	return (1);
++}

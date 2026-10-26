@@ -1,0 +1,27 @@
+# tmux: sixel pictures in the history (carbonian-sixel-history.patch)
+
+tmux 3.8 draws sixel pictures but keeps them only on the visible screen: a picture that scrolls off the top
+is freed (or cropped for good), and the copy mode shows nothing where it was. So scrolling back through a
+terminal Python notebook (carbonian-notebook, matplotlib figures as sixel) showed blank space.
+
+What the patch does (about 170 lines, tmux 3.8):
+- `image.c`: before a picture is first scrolled or cropped at the top of the screen, a whole copy of it is kept in
+  `screen.hist_images`, tied to the history line it started on by a serial number (`grid.hserial`, which counts every
+  line ever scrolled into the history and is never reduced by trimming). At most 16 pictures are kept; they are
+  freed when their lines leave the history, when the screen is resized and when the screen goes away.
+- `tty.c`: `tty_draw_images` draws, in the copy mode of the pane's own text, the pictures on the screen and the ones in
+  the history at the rows their lines have in the view, cropping what falls above or below the pane (`sixel_scale` with
+  an offset). Outside the copy mode it draws what it always did.
+- `window-copy.c`: `window_copy_images_view` tells the drawing code the view's offset and the history size; a redraw of the
+  lines forces a pane redraw when there are pictures, because a plain line redraw does not draw them.
+
+Limits: a resize still frees the pictures (tmux's own behaviour; the notebook's `%figs` viewer draws them again);
+the view's offset assumes the pane's history did not grow while the copy mode is open (output arriving then can shift a
+picture by the lines added); pictures are only kept for the normal screen with a history (not the alternate screen).
+
+Tested on tmux 3.8 in foot, in a nested Carbonian session: two figures with 60 and 45 lines of text between them,
+scrolled back in the copy mode with page-up: both figures show, cropped at the edge as the text scrolls, and leaving the
+copy mode brings the live screen back. Not tested: several clients on one pane, tmux's own `-C` control mode.
+
+Release: a patch in `patches/<source>/` is applied by the factory (apply-patches.sh); the default ARCHES is armhf and
+amd64. The Debian source of tmux in the archive is 3.8-1+obsian1 (no patches dir before this one): this is the first.
