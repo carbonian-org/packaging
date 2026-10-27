@@ -7,7 +7,9 @@ terminal Python notebook (carbonian-notebook, matplotlib figures as sixel) showe
 What the patch does (about 170 lines, tmux 3.8):
 - `image.c`: before a picture is first scrolled or cropped at the top of the screen, a whole copy of it is kept in
   `screen.hist_images`, tied to the history line it started on by a serial number (`grid.hserial`, which counts every
-  line ever scrolled into the history and is never reduced by trimming). At most 16 pictures are kept; they are
+  line ever scrolled into the history and is never reduced by trimming). At most 16 pictures are kept PER SCREEN (revision 2: the count was
+  one for the whole server, so once one pane held 16 the pictures of every other pane were freed the moment they were kept, and the
+  history of a second window showed blank space; test-history-per-screen.py reads tmux's -vv log to check it); they are
   freed when their lines leave the history, when the screen is resized and when the screen goes away.
 - `tty.c`: `tty_draw_images` draws, in the copy mode of the pane's own text, the pictures on the screen and the ones in
   the history at the rows their lines have in the view, cropping what falls above or below the pane (`sixel_scale` with

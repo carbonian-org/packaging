@@ -11,23 +11,23 @@ index 424f5be..9f95290 100644
  	grid_line_set_time(&gd->linedata[gd->hsize]);
  	gd->hsize++;
 diff --git a/image.c b/image.c
-index 5613cf9..3359de0 100644
+index 5613cf9..159c209 100644
 --- a/image.c
 +++ b/image.c
-@@ -50,6 +50,66 @@ image_log(struct image *im, const char* from, const char* fmt, ...)
+@@ -50,6 +50,67 @@ image_log(struct image *im, const char* from, const char* fmt, ...)
  	    im->px, im->py, s);
  }
  
-+static u_int		hist_count;
-+#define MAX_HIST_COUNT 16
++#define MAX_HIST_COUNT 16	/* pictures kept in the history, per screen */
 +
 +static void
 +image_free_hist(struct image *im)
 +{
++	log_debug("%s: screen %p frees the picture at line %u", __func__, (void *)im->s, im->hy);
++	im->s->hist_count--;
 +	TAILQ_REMOVE(im->list, im, entry);
 +	sixel_free(im->data);
 +	free(im);
-+	hist_count--;
 +}
 +
 +void
@@ -74,14 +74,15 @@ index 5613cf9..3359de0 100644
 +	h->hy = s->grid->hserial + im->py;
 +	h->list = &s->hist_images;
 +	TAILQ_INSERT_TAIL(&s->hist_images, h, entry);
-+	if (++hist_count > MAX_HIST_COUNT)
++	log_debug("%s: screen %p keeps the picture at line %u", __func__, (void *)s, h->hy);
++	if (++s->hist_count > MAX_HIST_COUNT)
 +		image_free_hist(TAILQ_FIRST(&s->hist_images));
 +}
 +
  static void
  image_free(struct image *im)
  {
-@@ -196,6 +256,8 @@ image_scroll_up(struct screen *s, u_int lines)
+@@ -196,6 +257,8 @@ image_scroll_up(struct screen *s, u_int lines)
  	struct sixel_image	*new;
  
  	TAILQ_FOREACH_SAFE(im, &s->images, entry, im1) {
@@ -91,18 +92,19 @@ index 5613cf9..3359de0 100644
  			image_log(im, __func__, "1, lines=%u", lines);
  			im->py -= lines;
 diff --git a/screen.c b/screen.c
-index f9ca89a..1b78913 100644
+index f9ca89a..917f385 100644
 --- a/screen.c
 +++ b/screen.c
-@@ -96,6 +96,7 @@ screen_init(struct screen *s, u_int sx, u_int sy, u_int hlimit)
+@@ -96,6 +96,8 @@ screen_init(struct screen *s, u_int sx, u_int sy, u_int hlimit)
  #ifdef ENABLE_SIXEL
  	TAILQ_INIT(&s->images);
  	TAILQ_INIT(&s->saved_images);
 +	TAILQ_INIT(&s->hist_images);
++	s->hist_count = 0;
  #endif
  
  	s->write_list = NULL;
-@@ -183,6 +184,7 @@ screen_free(struct screen *s)
+@@ -183,6 +185,7 @@ screen_free(struct screen *s)
  	TAILQ_CONCAT(&s->images, &s->saved_images, entry);
  	TAILQ_FOREACH(im, &s->images, entry)
  		im->list = &s->images;
@@ -110,7 +112,7 @@ index f9ca89a..1b78913 100644
  	image_free_all(s);
  #endif
  }
-@@ -378,6 +380,7 @@ screen_resize_cursor(struct screen *s, u_int sx, u_int sy, int reflow,
+@@ -378,6 +381,7 @@ screen_resize_cursor(struct screen *s, u_int sx, u_int sy, int reflow,
  		screen_resize_y(s, sy, eat_empty, &cy);
  
  #ifdef ENABLE_SIXEL
@@ -119,7 +121,7 @@ index f9ca89a..1b78913 100644
  #endif
  
 diff --git a/tmux.h b/tmux.h
-index b53dae8..510deb9 100644
+index b53dae8..4d180dd 100644
 --- a/tmux.h
 +++ b/tmux.h
 @@ -926,6 +926,7 @@ struct grid {
@@ -139,15 +141,16 @@ index b53dae8..510deb9 100644
  
  	struct images		*list;
  	TAILQ_ENTRY (image)	 entry;
-@@ -1104,6 +1107,7 @@ struct screen {
+@@ -1104,6 +1107,8 @@ struct screen {
  #ifdef ENABLE_SIXEL
  	struct images			 images;
  	struct images			 saved_images;
 +	struct images			 hist_images; /* pictures that scrolled into the history */
++	u_int				 hist_count; /* how many: the limit is per screen */
  #endif
  
  	struct screen_write_cline	*write_list;
-@@ -4008,6 +4012,7 @@ extern const struct window_mode window_client_mode;
+@@ -4008,6 +4013,7 @@ extern const struct window_mode window_client_mode;
  
  /* window-copy.c */
  extern const struct window_mode window_copy_mode;
@@ -155,7 +158,7 @@ index b53dae8..510deb9 100644
  extern const struct window_mode window_view_mode;
  void printflike(3, 4) window_copy_add(struct window_pane *, int, const char *,
  		     ...);
-@@ -4249,6 +4254,8 @@ struct image	*image_store(struct screen *, struct sixel_image *);
+@@ -4249,6 +4255,8 @@ struct image	*image_store(struct screen *, struct sixel_image *);
  int		 image_check_line(struct screen *, u_int, u_int);
  int		 image_check_area(struct screen *, u_int, u_int, u_int, u_int);
  int		 image_scroll_up(struct screen *, u_int);
