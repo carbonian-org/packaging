@@ -28,5 +28,5 @@ copy mode brings the live screen back. Not tested: several clients on one pane, 
 Release: a patch in `patches/<source>/` is applied by the factory (apply-patches.sh); the default ARCHES is armhf and
 amd64. The Debian source of tmux in the archive is 3.8-1+obsian1 (no patches dir before this one): this is the first.
 
-TAG (+obsian1+carbonian1): the archive had 3.8-1+obsian1 (unpatched, from before the rename), which sorts above
+TAG (+obsian1+carbonian<REVISION>, now +obsian1+carbonian2): the archive had 3.8-1+obsian1 (unpatched, from before the rename), which sorts above
 3.8-1+carbonian1; this suffix sorts above it, so apt upgrades the machines to the patched tmux.
