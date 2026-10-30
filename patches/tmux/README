@@ -7,10 +7,12 @@ terminal Python notebook (carbonian-notebook, matplotlib figures as sixel) showe
 What the patch does (about 170 lines, tmux 3.8):
 - `image.c`: before a picture is first scrolled or cropped at the top of the screen, a whole copy of it is kept in
   `screen.hist_images`, tied to the history line it started on by a serial number (`grid.hserial`, which counts every
-  line ever scrolled into the history and is never reduced by trimming). At most 16 pictures are kept PER SCREEN (revision 2: the count was
-  one for the whole server, so once one pane held 16 the pictures of every other pane were freed the moment they were kept, and the
-  history of a second window showed blank space; test-history-per-screen.py reads tmux's -vv log to check it); they are
-  freed when their lines leave the history, when the screen is resized and when the screen goes away.
+  line ever scrolled into the history and is never reduced by trimming). As many pictures as the server option `sixel-history` says
+  are kept PER SCREEN (revision 3; default 64, 0 keeps none, `set -g sixel-history N`; lowered while running, the oldest go at the
+  next picture kept). Revision 1 kept 16 for the whole server, so once one pane held 16 the pictures of every other pane were freed the
+  moment they were kept; revision 2 made the 16 per screen. A limit at all because the pictures only leave with their lines, and with
+  history-limit 20000 a pane printing figures in a loop would hold about 800 of them (~0.9 MB each: tmux keeps 2 bytes per pixel);
+  they are freed when their lines leave the history, when the screen is resized and when the screen goes away.
 - `tty.c`: `tty_draw_images` draws, in the copy mode of the pane's own text, the pictures on the screen and the ones in
   the history at the rows their lines have in the view, cropping what falls above or below the pane (`sixel_scale` with
   an offset). Outside the copy mode it draws what it always did.
@@ -21,6 +23,10 @@ Limits: a resize still frees the pictures (tmux's own behaviour; the notebook's 
 the view's offset assumes the pane's history did not grow while the copy mode is open (output arriving then can shift a
 picture by the lines added); pictures are only kept for the normal screen with a history (not the alternate screen).
 
+`test-sixel-history.py TMUX_BINARY` reads tmux's -vv log (which screen keeps and which frees a picture) in five servers: per
+screen (16: a window of 20 frees 4, a second window of 4 frees none), the default (80 printed, 64 kept), 5, 0 (none kept) and the
+limit lowered from 64 to 3 while running (8 freed at the next picture). Revision 3 on 30/10 (the G15): all five hold.
+
 Tested on tmux 3.8 in foot, in a nested Carbonian session: two figures with 60 and 45 lines of text between them,
 scrolled back in the copy mode with page-up: both figures show, cropped at the edge as the text scrolls, and leaving the
 copy mode brings the live screen back. Not tested: several clients on one pane, tmux's own `-C` control mode.
@@ -28,5 +34,5 @@ copy mode brings the live screen back. Not tested: several clients on one pane, 
 Release: a patch in `patches/<source>/` is applied by the factory (apply-patches.sh); the default ARCHES is armhf and
 amd64. The Debian source of tmux in the archive is 3.8-1+obsian1 (no patches dir before this one): this is the first.
 
-TAG (+obsian1+carbonian<REVISION>, now +obsian1+carbonian2): the archive had 3.8-1+obsian1 (unpatched, from before the rename), which sorts above
+TAG (+obsian1+carbonian<REVISION>, now +obsian1+carbonian3): the archive had 3.8-1+obsian1 (unpatched, from before the rename), which sorts above
 3.8-1+carbonian1; this suffix sorts above it, so apt upgrades the machines to the patched tmux.

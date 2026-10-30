@@ -11,15 +11,13 @@ index 424f5be..9f95290 100644
  	grid_line_set_time(&gd->linedata[gd->hsize]);
  	gd->hsize++;
 diff --git a/image.c b/image.c
-index 5613cf9..159c209 100644
+index 5613cf9..4de34c7 100644
 --- a/image.c
 +++ b/image.c
-@@ -50,6 +50,67 @@ image_log(struct image *im, const char* from, const char* fmt, ...)
+@@ -50,6 +50,68 @@ image_log(struct image *im, const char* from, const char* fmt, ...)
  	    im->px, im->py, s);
  }
  
-+#define MAX_HIST_COUNT 16	/* pictures kept in the history, per screen */
-+
 +static void
 +image_free_hist(struct image *im)
 +{
@@ -60,9 +58,11 @@ index 5613cf9..159c209 100644
 +image_keep(struct screen *s, struct image *im)
 +{
 +	struct image	*h;
++	u_int		 limit;
 +
++	limit = options_get_number(global_options, "sixel-history");
 +	if (im->kept || s->rupper != 0 || (~s->grid->flags & GRID_HISTORY) ||
-+	    s->grid->hlimit == 0)
++	    s->grid->hlimit == 0 || limit == 0)
 +		return;
 +	im->kept = 1;
 +	h = xcalloc(1, sizeof *h);
@@ -75,14 +75,15 @@ index 5613cf9..159c209 100644
 +	h->list = &s->hist_images;
 +	TAILQ_INSERT_TAIL(&s->hist_images, h, entry);
 +	log_debug("%s: screen %p keeps the picture at line %u", __func__, (void *)s, h->hy);
-+	if (++s->hist_count > MAX_HIST_COUNT)
++	/* sixel-history pictures per screen; a lowered limit frees the oldest here */
++	for (s->hist_count++; s->hist_count > limit;)
 +		image_free_hist(TAILQ_FIRST(&s->hist_images));
 +}
 +
  static void
  image_free(struct image *im)
  {
-@@ -196,6 +257,8 @@ image_scroll_up(struct screen *s, u_int lines)
+@@ -196,6 +258,8 @@ image_scroll_up(struct screen *s, u_int lines)
  	struct sixel_image	*new;
  
  	TAILQ_FOREACH_SAFE(im, &s->images, entry, im1) {
@@ -91,6 +92,28 @@ index 5613cf9..159c209 100644
  		if (im->py >= lines) {
  			image_log(im, __func__, "1, lines=%u", lines);
  			im->py -= lines;
+diff --git a/options-table.c b/options-table.c
+index c7b1671..fac73df 100644
+--- a/options-table.c
++++ b/options-table.c
+@@ -541,6 +541,17 @@ const struct options_table_entry options_table[] = {
+ 		  "paste buffers with an escape sequence ('on' only)."
+ 	},
+ 
++	{ .name = "sixel-history",
++	  .type = OPTIONS_TABLE_NUMBER,
++	  .scope = OPTIONS_TABLE_SERVER,
++	  .minimum = 0,
++	  .maximum = INT_MAX,
++	  .default_num = 64,
++	  .unit = "pictures",
++	  .text = "Maximum number of sixel pictures kept in the history of each "
++		  "pane, so the copy mode can show them; 0 keeps none."
++	},
++
+ 	{ .name = "terminal-overrides",
+ 	  .type = OPTIONS_TABLE_STRING,
+ 	  .scope = OPTIONS_TABLE_SERVER,
 diff --git a/screen.c b/screen.c
 index f9ca89a..917f385 100644
 --- a/screen.c
@@ -120,6 +143,22 @@ index f9ca89a..917f385 100644
  	image_free_all(s);
  #endif
  
+diff --git a/tmux.1 b/tmux.1
+index b307484..aa789d0 100644
+--- a/tmux.1
++++ b/tmux.1
+@@ -5055,6 +5055,11 @@ disallowedWindowOps: 20,21,SetXprop
+ Or changing this property from the
+ .Xr xterm 1
+ interactive menu when required.
++.It Ic sixel\-history Ar number
++Set the number of sixel pictures kept in the history of each pane, so that copy
++mode draws them again when their lines are scrolled back into view.
++The oldest are freed first; 0 keeps none.
++The default is 64.
+ .It Ic terminal\-features[] Ar string
+ Set terminal features for terminal types read from
+ .Xr terminfo 5 .
 diff --git a/tmux.h b/tmux.h
 index b53dae8..4d180dd 100644
 --- a/tmux.h
