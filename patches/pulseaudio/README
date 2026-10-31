@@ -1,0 +1,12 @@
+PulseAudio without X11 (wayland-only.debian.patch): libpulse0 stops linking libX11, libX11-xcb and libxcb.
+
+Part of the X11 removal (31/10, reports/x11-audit-2026-10-31.md in the control repository): Carbonian is
+Wayland only, and what it installs should need no X client library.
+
+TAG +carbonian+wl1 (REVISION is kept for the sync, which reads it): the Pi's archive already had this source
+rebuilt as <version>+carbonian+b1 (or +obsian+b1), and <version>+carbonian1+b1 would sort below it; +carbonian+wl1
+sorts above +carbonian+b1 and above Debian's own +bN (the +obsian ones are replaced by the factory). Bump it to
++carbonian+wl2 when the patch changes.
+
+ARCHES armhf only, for now: on the PC ports libX11-xcb and libxcb stay anyway, through Debian's Mesa (EGL and the
+Vulkan drivers have their X11 platform), so this rebuild would remove nothing there yet. See the report.

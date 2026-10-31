@@ -1,0 +1,97 @@
+Description: Wayland only: no X11 support
+ Built with -Dx11=disabled: libpulse0 no longer links libX11 and libxcb (it read the server's
+ address from the X root window's properties), and the X11 modules, start-pulseaudio-x11 and
+ pax11publish are not built, so their lines leave the .install files (the X session autostart
+ file too; the pulseaudio-x11 user unit and the start-pulseaudio-x11 man page, which meson still
+ installs, go to not-installed) and the X development packages leave Build-Depends.
+ Carbonian's sound is PipeWire (pipewire-pulse); libpulse0 is what PulseAudio clients
+ (pulsemixer, browsers, GStreamer, PipeWire's pulse-tunnel module) link.
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+Last-Update: 2026-10-31
+---
+diff -ruN a/debian/control b/debian/control
+--- a/debian/control	2025-01-29 13:32:02.000000000 -0300
++++ b/debian/control	2026-10-31 16:23:45.590724491 -0300
+@@ -37,10 +37,7 @@
+     libudev-dev [linux-any],
+     libwebrtc-audio-processing-dev (>= 1.0) [linux-any],
+     libwrap0-dev,
+-    libx11-xcb-dev,
+-    libxcb1-dev,
+     libxml2-utils <!nocheck>,
+-    libxtst-dev,
+     systemd-dev [linux-any]
+ Standards-Version: 4.7.0
+ Rules-Requires-Root: no
+diff -ruN a/debian/not-installed b/debian/not-installed
+--- a/debian/not-installed	2025-01-29 13:32:02.000000000 -0300
++++ b/debian/not-installed	2026-10-31 16:23:45.590643871 -0300
+@@ -1 +1,3 @@
+ usr/lib/pulse-*/modules/module-console-kit.so
++usr/lib/systemd/user/pulseaudio-x11.service
++usr/share/man/man1/start-pulseaudio-x11.1
+diff -ruN a/debian/pulseaudio.install b/debian/pulseaudio.install
+--- a/debian/pulseaudio.install	2025-01-29 13:32:02.000000000 -0300
++++ b/debian/pulseaudio.install	2026-10-31 16:23:45.590494892 -0300
+@@ -3,11 +3,8 @@
+ etc/pulse/default.pa
+ etc/pulse/system.pa
+ etc/pulse/daemon.conf
+-etc/xdg/autostart/pulseaudio.desktop
+-etc/xdg/Xwayland-session.d/00-pulseaudio-x11
+ [linux-any] usr/lib/udev/rules.d/90-pulseaudio.rules
+ usr/bin/pulseaudio
+-usr/bin/start-pulseaudio-x11
+ usr/lib/*/pulseaudio/libpulsecore-*.so
+ [linux-any] usr/lib/pulse-*/modules/libalsa-util.so
+ usr/lib/pulse-*/modules/libcli.so
+@@ -76,11 +73,9 @@
+ usr/lib/pulse-*/modules/module-virtual-source.so
+ usr/lib/pulse-*/modules/module-switch-on-port-available.so
+ usr/lib/pulse-*/modules/module-virtual-surround-sink.so
+-usr/lib/pulse-*/modules/module-x11*.so
+ usr/lib/pulse-*/modules/module-allow-passthrough.so
+ [linux-any] usr/lib/pulse-*/modules/module-systemd-login.so
+ [linux-any] usr/lib/systemd/user/pulseaudio.*
+-[linux-any] usr/lib/systemd/user/pulseaudio-x11.*
+ usr/share/dbus-1/system.d/pulseaudio-system.conf
+ usr/share/locale
+ usr/share/man/man1/pulseaudio.1
+@@ -88,7 +83,6 @@
+ usr/share/man/man5/pulse-cli-syntax.5
+ usr/share/man/man5/pulse-client.conf.5
+ usr/share/man/man5/pulse-daemon.conf.5
+-usr/share/man/man1/start-pulseaudio-x11.1
+ [linux-any] usr/share/pulseaudio/alsa-mixer
+ [linux-any] usr/share/alsa
+ usr/share/apport
+diff -ruN a/debian/pulseaudio-utils.install b/debian/pulseaudio-utils.install
+--- a/debian/pulseaudio-utils.install	2025-01-29 13:32:02.000000000 -0300
++++ b/debian/pulseaudio-utils.install	2026-10-31 16:23:45.590573962 -0300
+@@ -5,7 +5,6 @@
+ usr/bin/pamon
+ usr/bin/parec
+ usr/bin/parecord
+-usr/bin/pax11publish
+ usr/bin/pasuspender
+ usr/bin/pa-info
+ usr/share/bash-completion/completions/*
+@@ -17,5 +16,4 @@
+ usr/share/man/man1/parec.1
+ usr/share/man/man1/parecord.1
+ usr/share/man/man1/pasuspender.1
+-usr/share/man/man1/pax11publish.1
+ usr/share/zsh
+diff -ruN a/debian/rules b/debian/rules
+--- a/debian/rules	2025-01-29 13:32:02.000000000 -0300
++++ b/debian/rules	2026-10-31 16:23:45.590331103 -0300
+@@ -30,7 +30,7 @@
+ # normal directory as pulseaudio is foreign
+ DEB_MESON_OPTIONS = \
+   -Ddoxygen=false \
+-  -Dx11=enabled \
++  -Dx11=disabled \
+   -Dhal-compat=false \
+   -Dgsettings=enabled \
+   -Dgstreamer=enabled \
