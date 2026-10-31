@@ -1,0 +1,16 @@
+cairo without the Xlib and XCB surfaces (wayland-only.debian.patch).
+
+Part of the X11 removal (31/10, reports/x11-audit-2026-10-31.md in the control repository): Carbonian is
+Wayland only, and what it installs should need no X client library.
+
+TAG +carbonian+wl1 (REVISION is kept for the sync, which reads it): the Pi's archive already had this source
+rebuilt as <version>+carbonian+b1 (or +obsian+b1), and <version>+carbonian1+b1 would sort below it; +carbonian+wl1
+sorts above +carbonian+b1 and above Debian's own +bN (the +obsian ones are replaced by the factory). Bump it to
++carbonian+wl2 when the patch changes.
+
+ARCHES armhf only, for now. On the PC ports (amd64, arm64, riscv64) Debian's GTK 3 is kept, and its X11 backend
+draws through cairo-xlib: an X-free cairo would break it, and a Wayland-only GTK 3 (as on the Pi) breaks Firefox
+ESR, whose libxul is linked with BIND_NOW against 15 gdk_x11_* functions. See the report.
+
+What used cairo's X symbols on the Pi (nm -D over every ELF file installed there, 31/10): only R's X11 module
+(/usr/lib/R/modules/R_X11.so), which the r-base patch removes. GTK 3 is Wayland-only there already.

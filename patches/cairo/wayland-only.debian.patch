@@ -1,0 +1,94 @@
+Description: Wayland only: no Xlib or XCB surfaces
+ Carbonian draws on Wayland only, so cairo is built without its Xlib and XCB backends
+ (-Dxlib=disabled -Dxcb=disabled, for the deb and the udeb alike): libcairo2 needs none of
+ the X client libraries at run time. The cairo_xlib_* and cairo_xcb_* symbols leave the
+ symbols file, the X development packages leave Build-Depends and libcairo2-dev's Depends.
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+Last-Update: 2026-10-31
+---
+diff -ruN a/debian/control b/debian/control
+--- a/debian/control	2025-03-13 14:42:04.000000000 -0300
++++ b/debian/control	2026-10-31 16:23:45.566544087 -0300
+@@ -15,12 +15,6 @@
+                libpoppler-glib-dev <!nocheck>,
+                librsvg2-dev <!nocheck>,
+                libspectre-dev <!nocheck>,
+-               libx11-dev,
+-               libxcb-render0-dev,
+-               libxcb-shm0-dev,
+-               libxcb1-dev,
+-               libxext-dev,
+-               libxrender-dev,
+                meson,
+                pkgconf,
+                zlib1g-dev
+@@ -88,13 +82,6 @@
+          libglib2.0-dev,
+          libpixman-1-dev,
+          libpng-dev,
+-         libsm-dev,
+-         libx11-dev,
+-         libxcb-render0-dev,
+-         libxcb-shm0-dev,
+-         libxcb1-dev,
+-         libxext-dev,
+-         libxrender-dev,
+          ${misc:Depends},
+          ${shlibs:Depends}
+ Provides: libcairo-dev
+diff -ruN a/debian/libcairo2.symbols b/debian/libcairo2.symbols
+--- a/debian/libcairo2.symbols	2025-03-13 14:42:04.000000000 -0300
++++ b/debian/libcairo2.symbols	2026-10-31 16:23:45.566155909 -0300
+@@ -394,29 +394,3 @@
+  cairo_user_to_device_distance@Base 1.2.4
+  cairo_version@Base 1.2.4
+  cairo_version_string@Base 1.2.4
+- cairo_xcb_device_debug_cap_xrender_version@Base 1.10.0
+- cairo_xcb_device_debug_cap_xshm_version@Base 1.10.0
+- cairo_xcb_device_debug_get_precision@Base 1.12.0
+- cairo_xcb_device_debug_set_precision@Base 1.12.0
+- cairo_xcb_device_get_connection@Base 1.12.0
+- cairo_xcb_surface_create@Base 1.6.4-5~
+- cairo_xcb_surface_create_for_bitmap@Base 1.6.4-5~
+- cairo_xcb_surface_create_with_xrender_format@Base 1.6.4-5~
+- cairo_xcb_surface_set_drawable@Base 1.12.0
+- cairo_xcb_surface_set_size@Base 1.6.4-5~
+- cairo_xlib_device_debug_cap_xrender_version@Base 1.12.0
+- cairo_xlib_device_debug_get_precision@Base 1.12.0
+- cairo_xlib_device_debug_set_precision@Base 1.12.0
+- cairo_xlib_surface_create@Base 1.2.4
+- cairo_xlib_surface_create_for_bitmap@Base 1.2.4
+- cairo_xlib_surface_create_with_xrender_format@Base 1.2.4
+- cairo_xlib_surface_get_depth@Base 1.2.4
+- cairo_xlib_surface_get_display@Base 1.2.4
+- cairo_xlib_surface_get_drawable@Base 1.2.4
+- cairo_xlib_surface_get_height@Base 1.2.4
+- cairo_xlib_surface_get_screen@Base 1.2.4
+- cairo_xlib_surface_get_visual@Base 1.2.4
+- cairo_xlib_surface_get_width@Base 1.2.4
+- cairo_xlib_surface_get_xrender_format@Base 1.6.0
+- cairo_xlib_surface_set_drawable@Base 1.2.4
+- cairo_xlib_surface_set_size@Base 1.2.4
+diff -ruN a/debian/rules b/debian/rules
+--- a/debian/rules	2025-03-13 14:42:04.000000000 -0300
++++ b/debian/rules	2026-10-31 16:23:45.565627492 -0300
+@@ -20,6 +20,8 @@
+ 	-Dsymbol-lookup=disabled \
+ 	-Dtee=enabled \
+ 	-Dquartz=disabled \
++	-Dxlib=disabled \
++	-Dxcb=disabled \
+ 	$(TESTS)
+ 
+ deb_configure_flags += \
+@@ -27,8 +29,7 @@
+ 	-Dgtk_doc=true
+ 
+ udeb_configure_flags += \
+-	$(configure_flags) \
+-	-Dxcb=disabled
++	$(configure_flags)
+ 
+ override_dh_auto_configure:
+ 	cp debian/bug-image-compositor.ref.png test/reference/
