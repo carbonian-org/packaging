@@ -1,0 +1,37 @@
+Description: Wayland only: no debug-gui
+ libinput's debug-gui is a GTK window that links libX11 when it can (meson adds dep_x11
+ whenever x11.pc is found), which made libinput-tools depend on libX11. It is built
+ with -Ddebug-gui=false; the command-line tools (libinput debug-events, list-devices,
+ record, measure, analyze) stay, and libgtk-3-dev leaves Build-Depends.
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+Last-Update: 2026-10-31
+---
+diff -ruN a/debian/control b/debian/control
+--- a/debian/control	2026-06-04 16:02:02.000000000 -0300
++++ b/debian/control	2026-10-31 16:23:45.666650528 -0300
+@@ -10,7 +10,6 @@
+  meson,
+  pkgconf,
+  check,
+- libgtk-3-dev,
+  libmtdev-dev (>= 1.1.0),
+  libudev-dev,
+  libevdev-dev (>= 1.10.0),
+diff -ruN a/debian/rules b/debian/rules
+--- a/debian/rules	2026-06-04 16:02:02.000000000 -0300
++++ b/debian/rules	2026-10-31 16:23:45.666538619 -0300
+@@ -7,11 +7,13 @@
+ override_dh_auto_configure:
+ 	dh_auto_configure -B build-deb -- \
+ 		-Ddocumentation=false \
++		-Ddebug-gui=false \
+ 		-Dudev-dir=/usr/lib/udev
+ 
+ ifeq ($(with_udeb),yes)
+ 	dh_auto_configure -B build-udeb -- \
+ 		-Ddocumentation=false \
++		-Ddebug-gui=false \
+ 		-Dudev-dir=/usr/lib/udev \
+ 		-Dlibwacom=false
+ endif
