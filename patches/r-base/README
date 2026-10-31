@@ -8,6 +8,6 @@ rebuilt as <version>+carbonian+b1 (or +obsian+b1), and <version>+carbonian1+b1 w
 sorts above +carbonian+b1 and above Debian's own +bN (the +obsian ones are replaced by the factory). Bump it to
 +carbonian+wl2 when the patch changes.
 
-Every port. capabilities() keeps png, jpeg, tiff and cairo (bitmap devices drawn by cairo without X); X11 and
+pi2 and x86 (ARCHES); arm64 and riscv64 when they are unfrozen. capabilities() keeps png, jpeg, tiff and cairo (bitmap devices drawn by cairo without X); X11 and
 tcltk become FALSE. ARCHALL no: r-base-core needs no Architecture: all package of the same version, and the
 arch-all build makes the PDF and HTML manuals (TeX) under emulation.

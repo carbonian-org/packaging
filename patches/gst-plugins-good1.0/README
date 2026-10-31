@@ -9,5 +9,5 @@ sorts above +carbonian+b1 and above Debian's own +bN (the +obsian ones are repla
 +carbonian+wl2 when the patch changes.
 
 xdg-desktop-portal depends on gstreamer1.0-plugins-good, which brought libX11, libXext, libXfixes, libXdamage,
-libXtst (ximagesrc) and libaa1 (aasink; aalib links libX11). Every port. ARCHALL no: no package of the source
+libXtst (ximagesrc) and libaa1 (aasink; aalib links libX11). pi2 and x86 (ARCHES); arm64 and riscv64 when they are unfrozen. ARCHALL no: no package of the source
 needs an Architecture: all binary of the same version (factory/build.sh).

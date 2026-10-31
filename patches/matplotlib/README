@@ -9,5 +9,5 @@ rebuilt as <version>+carbonian+b1 (or +obsian+b1), and <version>+carbonian1+b1 w
 sorts above +carbonian+b1 and above Debian's own +bN (the +obsian ones are replaced by the factory). Bump it to
 +carbonian+wl2 when the patch changes.
 
-Every port. ARCHALL no: python3-matplotlib wants python-matplotlib-data (>= upstream version), which Debian's
+pi2 and x86 (ARCHES); arm64 and riscv64 when they are unfrozen. ARCHALL no: python3-matplotlib wants python-matplotlib-data (>= upstream version), which Debian's
 satisfies, and the arch-all build would make the documentation (Sphinx) under emulation.
