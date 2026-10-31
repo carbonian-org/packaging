@@ -1,0 +1,52 @@
+Description: Wayland only: no ximagesrc, no aasink
+ The X11 screen capture element (ximagesrc: libX11, libXext, libXfixes, libXdamage, libXtst)
+ and the aalib video sink (libaa1, which links libX11) are left out (-Dximagesrc=disabled
+ -Daalib=disabled), so gstreamer1.0-plugins-good, which xdg-desktop-portal depends on, needs
+ no X client library. The examples are not built either (-Dexamples=disabled: gtkglsink
+ links libX11 through the x11 dependency ximagesrc found; they are not packaged). Screen
+ capture on Carbonian goes through PipeWire (xdg-desktop-portal-wlr).
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+Last-Update: 2026-10-31
+---
+diff -ruN a/debian/control b/debian/control
+--- a/debian/control	2025-05-30 04:27:39.000000000 -0300
++++ b/debian/control	2026-10-31 16:23:45.603975483 -0300
+@@ -24,7 +24,6 @@
+                libpng-dev,
+                libshout-dev,
+                libjpeg-dev,
+-               libaa1-dev (>= 1.4p5),
+                libflac-dev (>= 1.1.4),
+                libdv4-dev | libdv-dev,
+                libxdamage-dev,
+diff -ruN a/debian/gstreamer1.0-plugins-good.install b/debian/gstreamer1.0-plugins-good.install
+--- a/debian/gstreamer1.0-plugins-good.install	2025-05-30 04:27:39.000000000 -0300
++++ b/debian/gstreamer1.0-plugins-good.install	2026-10-31 16:23:45.603888953 -0300
+@@ -1,5 +1,4 @@
+ usr/share/gstreamer-1.0/presets/
+-usr/lib/*/gstreamer-1.0/libgstaasink.so
+ usr/lib/*/gstreamer-1.0/libgstalaw.so
+ usr/lib/*/gstreamer-1.0/libgstalphacolor.so
+ usr/lib/*/gstreamer-1.0/libgstalpha.so
+@@ -64,7 +63,6 @@
+ usr/lib/*/gstreamer-1.0/libgstwavenc.so
+ usr/lib/*/gstreamer-1.0/libgstwavpack.so
+ usr/lib/*/gstreamer-1.0/libgstwavparse.so
+-usr/lib/*/gstreamer-1.0/libgstximagesrc.so
+ usr/lib/*/gstreamer-1.0/libgstxingmux.so
+ usr/lib/*/gstreamer-1.0/libgsty4menc.so
+ usr/lib/*/gstreamer-1.0/libgstamrnb.so
+diff -ruN a/debian/rules b/debian/rules
+--- a/debian/rules	2025-05-30 04:27:39.000000000 -0300
++++ b/debian/rules	2026-10-31 16:23:45.603764364 -0300
+@@ -31,6 +31,9 @@
+ 
+ conf_flags = -Dpackage-name=$(GST_PACKAGE_NAME) -Dpackage-origin=$(GST_PACKAGE_ORIGIN)
+ conf_flags += -Dauto_features=enabled -Ddoc=disabled -Drpicamsrc=disabled
++# Carbonian: Wayland only, no X11 screen capture (ximagesrc) and no aalib sink (libaa links libX11);
++# the examples go too: gtkglsink links libX11 through the x11 dependency of ximagesrc
++conf_flags += -Dximagesrc=disabled -Daalib=disabled -Dexamples=disabled
+ 
+ ifeq ($(DEB_HOST_ARCH_OS),hurd)
+ conf_flags += -Doss4=disabled
