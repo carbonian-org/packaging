@@ -1,0 +1,31 @@
+Description: Wayland only: Tk is a suggestion, not a dependency
+ python3-matplotlib depended on python3-pil.imagetk and recommended python3-tk, which bring
+ Tcl/Tk and, through Tk, libX11, libXft, libXss: the TkAgg backend draws in an X11 window.
+ Carbonian draws figures with Agg and shows them as sixel pictures in the terminal
+ (carbonian-notebook), so both become Suggests. Nothing else changes: matplotlib picks its
+ backend at run time and falls back to Agg without Tk.
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+Last-Update: 2026-10-31
+---
+diff -ruN a/debian/control b/debian/control
+--- a/debian/control	2025-05-31 13:38:04.000000000 -0300
++++ b/debian/control	2026-10-31 16:23:45.619216685 -0300
+@@ -96,15 +96,15 @@
+  libjs-jquery-ui,
+  python-matplotlib-data (>= ${source:Upstream-Version}),
+  python3-dateutil,
+- python3-pil.imagetk,
+  python3-pyparsing,
+  ${misc:Depends},
+  ${python3:Depends},
+  ${shlibs:Depends},
+ Recommends:
+  python3-pil,
+- python3-tk,
+ Suggests:
++ python3-pil.imagetk,
++ python3-tk,
+  cm-super-minimal,
+  dvipng,
+  ffmpeg,
