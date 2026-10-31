@@ -1,0 +1,37 @@
+Description: Wayland only: no X11 device, no Tcl/Tk
+ R is configured --without-x --without-tcltk: no X11() device and no data editor (the
+ R_X11 and R_de modules, which link libX11, libXt, libSM, libICE and cairo-xlib), and the
+ tcltk package without Tcl/Tk (libtk8.6 brings libX11, libXft, libXss). capabilities()
+ keeps png, jpeg, tiff and cairo: the bitmap devices are drawn by cairo and pango
+ without X (png(type = "cairo"), the default when X11 is absent), and Carbonian shows R
+ plots as sixel pictures (ragg, png). The X and Tcl/Tk development packages and the
+ Xvfb used by the test suite leave Build-Depends.
+Author: Carbonian <carbonian@localhost>
+Forwarded: not-needed
+Last-Update: 2026-10-31
+---
+diff -ruN a/debian/control b/debian/control
+--- a/debian/control	2025-04-29 18:55:48.000000000 -0300
++++ b/debian/control	2026-10-31 16:23:45.650479816 -0300
+@@ -3,7 +3,7 @@
+ Priority: optional
+ Maintainer: Dirk Eddelbuettel <edd@debian.org>
+ Standards-Version: 4.7.0
+-Build-Depends: gcc (>= 4:4.9.2-2), g++ (>= 4:4.9.2-2), gfortran (>= 4:4.9.2-2), libblas-dev, liblapack-dev, tcl8.6-dev, tk8.6-dev, bison, groff-base, libncurses-dev, libreadline-dev, debhelper-compat (= 13), texinfo, libbz2-dev, liblzma-dev, libpcre2-dev, libcurl4-openssl-dev | libcurl4-dev, xdg-utils, zlib1g-dev, libpng-dev, libjpeg-dev, libx11-dev, libxt-dev, x11proto-core-dev, libpango1.0-dev, libcairo2-dev, libtiff-dev, xvfb, xauth, xfonts-base, texlive-base, texlive-latex-base, texlive-plain-generic, texlive-fonts-recommended, texlive-fonts-extra, texlive-extra-utils, texlive-latex-recommended, texlive-latex-extra, default-jdk [!arm !hppa !kfreebsd-any !hurd-any] | openjdk-10-jdk [!arm !hppa !kfreebsd-any !hurd-any], mpack, bash-completion, libtirpc-dev
++Build-Depends: gcc (>= 4:4.9.2-2), g++ (>= 4:4.9.2-2), gfortran (>= 4:4.9.2-2), libblas-dev, liblapack-dev, bison, groff-base, libncurses-dev, libreadline-dev, debhelper-compat (= 13), texinfo, libbz2-dev, liblzma-dev, libpcre2-dev, libcurl4-openssl-dev | libcurl4-dev, xdg-utils, zlib1g-dev, libpng-dev, libjpeg-dev, libpango1.0-dev, libcairo2-dev, libtiff-dev, texlive-base, texlive-latex-base, texlive-plain-generic, texlive-fonts-recommended, texlive-fonts-extra, texlive-extra-utils, texlive-latex-recommended, texlive-latex-extra, default-jdk [!arm !hppa !kfreebsd-any !hurd-any] | openjdk-10-jdk [!arm !hppa !kfreebsd-any !hurd-any], mpack, bash-completion, libtirpc-dev
+ Vcs-Browser: https://salsa.debian.org/edd/r-base
+ Vcs-Git: https://salsa.debian.org/edd/r-base.git
+ Homepage: http://www.r-project.org/
+diff -ruN a/debian/rules b/debian/rules
+--- a/debian/rules	2024-06-14 06:47:41.000000000 -0300
++++ b/debian/rules	2026-10-31 16:23:45.649210793 -0300
+@@ -305,7 +305,8 @@
+ 		    --with-cairo			\
+ 		    --with-jpeglib			\
+ 		    --with-readline			\
+-		    --with-tcltk			\
++		    --without-tcltk			\
++		    --without-x				\
+ 		    --mandir=/usr/share/man		\
+ 		    --infodir=/usr/share/info		\
+ 		    --datadir=/usr/share/R/share	\
