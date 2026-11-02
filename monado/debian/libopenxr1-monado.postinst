@@ -1,6 +1,9 @@
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+	# the alternative's link lives here; on a machine without any OpenXR runtime yet the directory is missing
+	# and update-alternatives cannot make the link (the Dell, 02/11)
+	mkdir -p /etc/xdg/openxr/1
 	update-alternatives --install /etc/xdg/openxr/1/active_runtime.json openxr1-active-runtime \
 		/usr/share/openxr/1/openxr_monado.json 50
 fi

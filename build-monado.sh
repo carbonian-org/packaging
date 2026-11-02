@@ -10,7 +10,7 @@
 set -eu
 COMMIT=78abe7b6340cd160f5ee0180f30b929f552ca044   # main: Carbonian's commits up to the gaze device and the idle watch
 BASE=25.1.0
-REVISION=1
+REVISION=2
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=${1:-$HOME/build/monado-carbonian}
 SRC=${MONADO_SRC:-$HOME/dev/carbonian/monado}
