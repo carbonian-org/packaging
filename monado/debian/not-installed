@@ -1,0 +1,7 @@
+# not shipped: the headers (no -dev package), the SteamVR and OpenVR plugins (Carbonian
+# runs OpenXR apps), and Monado's own systemd units (carbonian-vr runs the service with its own)
+usr/include/monado/*
+usr/share/steamvr-monado/*
+usr/share/st-openvr/*
+usr/lib/systemd/user/monado.service
+usr/lib/systemd/user/monado.socket

@@ -15,6 +15,9 @@ Carbonian keeps them few: a patch here lives until upstream or Debian has the ch
                                port's archall (factory/build.sh); no for documentation-only halves
     neovim/debian/             neovim, kept recent: the packaging, built by build-neovim.sh with
                                the dependencies trixie lacks bundled offline
+    monado/debian/             Monado from Carbonian's fork (carbonian-org/monado: the Rift CV1 driver, no
+                               X11, XCB, SDL2 or OpenCV), built by build-monado.sh at the commit it pins, as
+                               monado-service, libopenxr1-monado and monado-cli above Debian's 25.0
     grub2.md                   notes on GRUB in Carbonian
 
 A directory with only `REVISION` and `ARCHES` (no patches) rebuilds the Debian source unchanged, as

@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+# Carbonian's Monado (carbonian-org/monado): the Rift CV1 driver, no X11/XCB/SDL2/OpenCV, no systemd units
+# (carbonian-vr runs the service), the active runtime by update-alternatives (not written into /etc by cmake).
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+%:
+	dh $@ --buildsystem=cmake+ninja
+
+override_dh_auto_configure:
+	dh_auto_configure -- -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF \
+		-DXRT_HAVE_SDL2=OFF -DXRT_HAVE_XLIB=OFF -DXRT_HAVE_XCB=OFF -DXRT_HAVE_OPENCV=OFF \
+		-DXRT_FEATURE_WINDOW_PEEK=OFF -DXRT_HAVE_OPENGL_GLX=OFF \
+		-DXRT_INSTALL_SYSTEMD_UNIT_FILES=OFF -DXRT_OPENXR_INSTALL_ACTIVE_RUNTIME=OFF \
+		-DXRT_OPENXR_INSTALL_ABSOLUTE_RUNTIME_PATH=ON
+
+override_dh_auto_install:
+	dh_auto_install
+	# what Carbonian took out stays out: no X11, XCB, SDL2 or OpenCV in any binary
+	! find debian/tmp -type f \( -name 'monado-*' -o -name '*.so*' \) -exec sh -c 'readelf -d "$$1" 2>/dev/null' _ {} \; \
+		| grep -E 'NEEDED.*(libX|libxcb|libSDL|libopencv)'
+
+override_dh_makeshlibs:
+	# libmonado is the service's own (no other program links it): no shlibs file, no symbols
+	dh_makeshlibs -n --exclude=libmonado
+
+override_dh_auto_test:

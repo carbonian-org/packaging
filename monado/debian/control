@@ -1,0 +1,40 @@
+Source: monado
+Section: libs
+Priority: optional
+Maintainer: Carbonian Build <carbonian@localhost>
+Build-Depends: debhelper-compat (= 13), cmake, ninja-build, pkgconf, glslang-tools, libeigen3-dev,
+ libvulkan-dev, libwayland-dev, wayland-protocols, libdrm-dev, libusb-1.0-0-dev, libhidapi-dev,
+ libudev-dev, libsystemd-dev, libcjson-dev, libbsd-dev, libceres-dev, libjpeg-dev, libv4l-dev,
+ zlib1g-dev, libgl-dev, libegl-dev
+Standards-Version: 4.7.2
+Homepage: https://github.com/carbonian-org/monado
+Rules-Requires-Root: no
+
+Package: monado-service
+Section: misc
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: xr-hardware
+Description: Monado XR service, Carbonian's build (Rift CV1, no X11)
+ Monado's service (monado-service: the devices, the tracking, the compositor) built from
+ carbonian-org/monado: upstream Monado plus Carbonian's commits (CARBONIAN.md there), with the
+ Oculus Rift CV1 driver and its constellation tracking (Ceres), and without X11, XCB, SDL2 or
+ OpenCV. carbonian-vr runs it (vr.conf). It replaces Debian's build, which has the Rift S
+ driver only and links X11, SDL2 and OpenCV.
+
+Package: libopenxr1-monado
+Architecture: amd64 arm64
+Multi-Arch: same
+Provides: libopenxr1
+Depends: ${shlibs:Depends}, ${misc:Depends}, monado-service (= ${binary:Version})
+Description: Monado implementation of the OpenXR API, Carbonian's build
+ The OpenXR runtime library apps load (through the OpenXR loader) to talk to monado-service,
+ and its manifest, made the active runtime (update-alternatives: openxr1-active-runtime). The
+ client and the service must be the same build.
+
+Package: monado-cli
+Section: utils
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, monado-service (= ${binary:Version})
+Description: Monado command-line tools, Carbonian's build
+ monado-cli (probe, test, calibrate) and monado-ctl (the running service's clients).

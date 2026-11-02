@@ -1,0 +1,4 @@
+usr/bin/monado-service
+usr/lib/*/libmonado.so.*
+# the runtime manifest names libmonado.so (MND_libmonado_path): the link goes with the service
+usr/lib/*/libmonado.so
