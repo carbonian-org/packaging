@@ -4,6 +4,9 @@
 # Ceres), no X11, XCB, SDL2 or OpenCV, no systemd units (carbonian-vr runs the service). They take the place of
 # Debian's monado (25.0, the Rift S driver only, X11 and OpenCV linked): the version sorts above it.
 #   build-monado.sh [workdir]      -> monado_*.dsc, .tar.xz, *.deb in workdir
+#   build-monado.sh --version      -> the version the pin makes (the factory's sync compares it with the archive)
+#   build-monado.sh --source DIR   -> the source package only, monado_<version>.dsc in DIR (its path printed): the
+#                                     factory's sync builds it in the ports' sbuild chroots (packaging/monado/ARCHES)
 # The source: $MONADO_SRC (a clone of carbonian-org/monado; default ~/dev/carbonian/monado), else cloned from
 # github (a private repository: the factory's key reads it). A new pin: the commit and the base version
 # (libmonado.so's, the CMake project version in CMakeLists.txt) below, then REVISION when only the packaging changes.
@@ -12,18 +15,21 @@ COMMIT=78abe7b6340cd160f5ee0180f30b929f552ca044   # main: Carbonian's commits up
 BASE=25.1.0
 REVISION=2
 HERE=$(cd "$(dirname "$0")" && pwd)
+MODE=build
+case ${1:-} in --version) MODE=version ;; --source) MODE=source; shift ;; esac
 W=${1:-$HOME/build/monado-carbonian}
 SRC=${MONADO_SRC:-$HOME/dev/carbonian/monado}
-mkdir -p "$W"
 if ! git -C "$SRC" cat-file -e "$COMMIT^{commit}" 2>/dev/null; then
-	SRC=$W/monado.git
-	[ -d "$SRC" ] || git clone --bare -q git@github.com:carbonian-org/monado.git "$SRC"
-	git -C "$SRC" fetch -q origin main
+	# a bare clone of the fork kept between runs (the factory's), fetched when it lacks the pin
+	SRC=${MONADO_CACHE:-$HOME/.cache/carbonian/monado.git}
+	[ -d "$SRC" ] || git clone --bare -q git@github.com:carbonian-org/monado.git "$SRC" >&2
+	git -C "$SRC" cat-file -e "$COMMIT^{commit}" 2>/dev/null || git -C "$SRC" fetch -q origin main >&2
 fi
 DATE=$(git -C "$SRC" show -s --format=%cd --date=format:%Y%m%d "$COMMIT")
 SHORT=$(echo $COMMIT | cut -c1-9)
 V=$BASE+git$DATE.$SHORT+carbonian$REVISION
-cd "$W"
+[ $MODE = version ] && { echo "$V"; exit 0; }
+mkdir -p "$W"; cd "$W"
 rm -rf "monado-$V"
 git -C "$SRC" archive --prefix="monado-$V/" "$COMMIT" | tar x
 cp -r "$HERE/monado/debian" "monado-$V/"
@@ -36,6 +42,9 @@ monado ($V) unstable; urgency=medium
 
  -- Carbonian Build <carbonian@localhost>  $(date -R)
 EOC
+if [ $MODE = source ]; then
+	cd .. && dpkg-source -b "monado-$V" >/dev/null && rm -rf "monado-$V" && echo "$W/monado_$V.dsc"; exit
+fi
 dpkg-buildpackage -us -uc
 cd ..
 ls -1 monado_"$V"* *_"$V"_*.deb 2>/dev/null
