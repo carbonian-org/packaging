@@ -1,7 +1,27 @@
 diff -ru a/control b/control
 --- a/debian/control	2025-10-28 15:29:46.000000000 -0300
-+++ b/debian/control	2026-11-03 10:12:53.444974169 -0300
-@@ -133,22 +133,14 @@
++++ b/debian/control	2026-11-03 10:30:55.100416712 -0300
+@@ -66,7 +66,8 @@
+ 
+ Package: mpv
+ Architecture: any
+-Depends: ${shlibs:Depends}, ${misc:Depends}
++Depends:
++ libavcodec61 (>= 7:7.1.5-0+deb13u1+carbonian1~), libavdevice61 (>= 7:7.1.5-0+deb13u1+carbonian1~), libavfilter10 (>= 7:7.1.5-0+deb13u1+carbonian1~), libavformat61 (>= 7:7.1.5-0+deb13u1+carbonian1~), libavutil59 (>= 7:7.1.5-0+deb13u1+carbonian1~), libswscale8 (>= 7:7.1.5-0+deb13u1+carbonian1~), libswresample5 (>= 7:7.1.5-0+deb13u1+carbonian1~), ${shlibs:Depends}, ${misc:Depends}
+ Recommends: xdg-utils, yt-dlp
+ Suggests: libcuda1 [amd64 arm64 i386]
+ Multi-Arch: foreign
+@@ -89,7 +90,8 @@
+ Package: libmpv2
+ Section: libs
+ Architecture: any
+-Depends: ${shlibs:Depends}, ${misc:Depends}
++Depends:
++ libavcodec61 (>= 7:7.1.5-0+deb13u1+carbonian1~), libavdevice61 (>= 7:7.1.5-0+deb13u1+carbonian1~), libavfilter10 (>= 7:7.1.5-0+deb13u1+carbonian1~), libavformat61 (>= 7:7.1.5-0+deb13u1+carbonian1~), libavutil59 (>= 7:7.1.5-0+deb13u1+carbonian1~), libswscale8 (>= 7:7.1.5-0+deb13u1+carbonian1~), libswresample5 (>= 7:7.1.5-0+deb13u1+carbonian1~), ${shlibs:Depends}, ${misc:Depends}
+ Recommends: yt-dlp
+ Pre-Depends: ${misc:Pre-Depends}
+ Multi-Arch: same
+@@ -133,22 +135,14 @@
   libplacebo-dev (>= 6.338),
   libpulse-dev,
   librubberband-dev,
