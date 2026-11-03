@@ -1,0 +1,62 @@
+diff -ru a/control b/control
+--- a/debian/control	2026-06-22 12:58:27.000000000 -0300
++++ b/debian/control	2026-11-03 07:52:32.426529587 -0300
+@@ -221,7 +221,6 @@
+  .
+  This package contains:
+   * ffmpeg: a command line tool to convert multimedia files between formats
+-  * ffplay: a simple media player based on SDL and the FFmpeg libraries
+   * ffprobe: a simple multimedia stream analyzer
+   * qt-faststart: a utility to rearrange Quicktime files
+ 
+diff -ru a/libavcodec61.symbols.in b/libavcodec61.symbols.in
+--- a/debian/libavcodec61.symbols.in	2026-06-22 12:58:27.000000000 -0300
++++ b/debian/libavcodec61.symbols.in	2026-11-03 07:53:25.002979283 -0300
+@@ -5,7 +5,6 @@
+  (optional|regex)^avpriv_ 0 1
+  av_ac3_parse_header@LIBAVCODEC_61 7:7.0
+  av_adts_header_parse@LIBAVCODEC_61 7:7.0
+- av_alloc_vdpaucontext@LIBAVCODEC_61 7:7.0
+  av_bsf_alloc@LIBAVCODEC_61 7:7.0
+  av_bsf_flush@LIBAVCODEC_61 7:7.0
+  av_bsf_free@LIBAVCODEC_61 7:7.0
+@@ -95,11 +94,6 @@
+  av_rdft_end@LIBAVCODEC_61 7:7.0
+  av_rdft_init@LIBAVCODEC_61 7:7.0
+  av_shrink_packet@LIBAVCODEC_61 7:7.0
+- av_vdpau_alloc_context@LIBAVCODEC_61 7:7.0
+- av_vdpau_bind_context@LIBAVCODEC_61 7:7.0
+- av_vdpau_get_surface_parameters@LIBAVCODEC_61 7:7.0
+- av_vdpau_hwaccel_get_render2@LIBAVCODEC_61 7:7.0
+- av_vdpau_hwaccel_set_render2@LIBAVCODEC_61 7:7.0
+  av_vorbis_parse_frame@LIBAVCODEC_61 7:7.0
+  av_vorbis_parse_frame_flags@LIBAVCODEC_61 7:7.0
+  av_vorbis_parse_free@LIBAVCODEC_61 7:7.0
+diff -ru a/rules b/rules
+--- a/debian/rules	2026-06-22 12:58:27.000000000 -0300
++++ b/debian/rules	2026-11-03 07:52:32.426391025 -0300
+@@ -69,8 +69,12 @@
+ 	--enable-libxvid \
+ 	--enable-libzimg \
+ 	--enable-openal \
+-	--enable-opencl \
+-	--enable-opengl
++	--enable-opencl
++
++# Carbonian: no X11 (Wayland only): no OpenGL output, no xlib/xcb (x11grab, xv, VA-API through X), no VDPAU, no SDL2
++# (so no ffplay). VA-API stays through libva-drm, NVENC through ffnvcodec, libx264 and the muxers as Debian has them.
++CONFIG += --disable-opengl --disable-xlib --disable-libxcb --disable-libxcb-shm --disable-libxcb-xfixes \
++	--disable-libxcb-shape --disable-vdpau --disable-sdl2
+ 
+ # disable sndio, it's pulled in via libopenal-dev and autodetected
+ CONFIG += --disable-sndio
+@@ -174,8 +178,7 @@
+ 		--enable-libx264 \
+ 		--enable-libzmq \
+ 		--enable-libzvbi \
+-		--enable-lv2 \
+-		--enable-sdl2
++		--enable-lv2
+ # Some libraries are built only on linux.
+ ifeq (linux,$(DEB_HOST_ARCH_OS))
+ 	CONFIG += --enable-libplacebo
