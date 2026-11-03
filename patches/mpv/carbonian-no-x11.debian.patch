@@ -1,0 +1,53 @@
+diff -ru a/control b/control
+--- a/debian/control	2025-10-28 15:29:46.000000000 -0300
++++ b/debian/control	2026-11-03 10:12:53.444974169 -0300
+@@ -133,22 +133,14 @@
+  libplacebo-dev (>= 6.338),
+  libpulse-dev,
+  librubberband-dev,
+- libsdl2-dev,
+  libsixel-dev,
+  libsndio-dev,
+  libswscale-dev (>= 7:7.0),
+  libuchardet-dev,
+  libva-dev,
+- libvdpau-dev,
+  libvulkan-dev,
+  libwayland-dev (>= 1.15.0) [linux-any],
+- libx11-dev,
+- libxinerama-dev,
+  libxkbcommon-dev [linux-any],
+- libxpresent-dev,
+- libxrandr-dev,
+- libxss-dev,
+- libxv-dev,
+  libzimg-dev,
+  wayland-protocols,
+  ${misc:Depends}
+diff -ru a/rules b/rules
+--- a/debian/rules	2025-10-28 15:14:05.000000000 -0300
++++ b/debian/rules	2026-11-03 10:13:01.370907087 -0300
+@@ -8,6 +8,12 @@
+   ARCH_CONFIGURE = -Ddvbin=enabled
+ endif
+ 
++# Carbonian: Wayland only, no X11: no X11, Xv, VDPAU, SDL2, VA-API through X11 or GL/EGL on X11. Kept: Wayland,
++# the gpu and gpu-next outputs (libplacebo, Vulkan, EGL), the libmpv render API, nvdec and VA-API (Wayland, DRM), libass.
++CARBONIAN_CONFIGURE = -Dwayland=enabled -Dx11=disabled -Dxv=disabled -Dvdpau=disabled -Dvdpau-gl-x11=disabled \
++	-Dvaapi-x11=disabled -Degl-x11=disabled -Dgl-x11=disabled -Dsdl2=disabled -Dsdl2-audio=disabled \
++	-Dsdl2-video=disabled -Dsdl2-gamepad=disabled -Dvulkan=enabled -Degl=enabled
++
+ %:
+ 	dh $@
+ 
+@@ -17,8 +23,8 @@
+ 		-Dbuild-date=false \
+ 		-Dcdda=enabled \
+ 		-Ddvdnav=enabled \
+-		-Dsdl2=enabled \
+-		$(ARCH_CONFIGURE)
++		$(ARCH_CONFIGURE) \
++		$(CARBONIAN_CONFIGURE)
+ 
+ execute_after_dh_auto_install:
+ 	mv debian/tmp/usr/share/zsh/site-functions debian/tmp/usr/share/zsh/vendor-completions
