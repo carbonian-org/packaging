@@ -25,7 +25,9 @@ if ! git -C "$SRC" cat-file -e "$COMMIT^{commit}" 2>/dev/null; then
 	[ -d "$SRC" ] || git clone --bare -q git@github.com:carbonian-org/monado.git "$SRC" >&2
 	git -C "$SRC" cat-file -e "$COMMIT^{commit}" 2>/dev/null || git -C "$SRC" fetch -q origin main >&2
 fi
-DATE=$(git -C "$SRC" show -s --format=%cd --date=format:%Y%m%d "$COMMIT")
+# the commit's date and time (committer's, UTC): it only grows along main, so two pins of the same day still sort in order (by
+# date alone the short hashes decided: 3c127389b sorted below 0440765cf and the archive refused it, 03/11)
+DATE=$(TZ=UTC git -C "$SRC" show -s --format=%cd --date=format-local:%Y%m%d%H%M%S "$COMMIT")
 SHORT=$(echo $COMMIT | cut -c1-9)
 V=$BASE+git$DATE.$SHORT+carbonian$REVISION
 [ $MODE = version ] && { echo "$V"; exit 0; }
