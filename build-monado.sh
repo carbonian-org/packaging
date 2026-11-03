@@ -11,7 +11,7 @@
 # github (a private repository: the factory's key reads it). A new pin: the commit and the base version
 # (libmonado.so's, the CMake project version in CMakeLists.txt) below, then REVISION when only the packaging changes.
 set -eu
-COMMIT=ef842a2718d3242bfb2a35c0591391759a7c181a   # main: Carbonian's commits up to the phone as a headset (compositor target + simulated driver)
+COMMIT=0440765cf2315cfcedfd671d4a91db02e607f397   # main: Carbonian's commits up to the phone target encoding with NVENC directly (no ffmpeg)
 BASE=25.1.0
 REVISION=1
 HERE=$(cd "$(dirname "$0")" && pwd)
