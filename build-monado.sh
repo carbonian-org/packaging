@@ -11,9 +11,9 @@
 # github (a private repository: the factory's key reads it). A new pin: the commit and the base version
 # (libmonado.so's, the CMake project version in CMakeLists.txt) below, then REVISION when only the packaging changes.
 set -eu
-COMMIT=78abe7b6340cd160f5ee0180f30b929f552ca044   # main: Carbonian's commits up to the gaze device and the idle watch
+COMMIT=ef842a2718d3242bfb2a35c0591391759a7c181a   # main: Carbonian's commits up to the phone as a headset (compositor target + simulated driver)
 BASE=25.1.0
-REVISION=2
+REVISION=1
 HERE=$(cd "$(dirname "$0")" && pwd)
 MODE=build
 case ${1:-} in --version) MODE=version ;; --source) MODE=source; shift ;; esac
