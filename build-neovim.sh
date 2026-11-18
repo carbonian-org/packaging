@@ -2,6 +2,9 @@
 # Build Carbonian's neovim package (x86) on the dev VM: upstream source plus the packaging in
 # neovim/debian, with the dependencies trixie lacks bundled offline.
 #   build-neovim.sh [workdir]      -> neovim_*.deb, .dsc, .debian.tar.xz in workdir
+# Other ports (riscv64 on 18/11): the same steps up to dpkg-source -b, then on the factory
+#   sbuild --arch=riscv64 -d trixie --no-source neovim_*.dsc  (trixie has LuaJIT on riscv64: no change)
+# and reprepro includedeb carbonian-<port>.
 set -eu
 V=0.12.4
 HERE=$(cd "$(dirname "$0")" && pwd)
